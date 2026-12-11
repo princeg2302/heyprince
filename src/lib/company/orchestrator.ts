@@ -566,7 +566,7 @@ export async function processCompanyTask(taskId: string): Promise<{
       const updateContent = sanitizeEmDashes(
         `Task Ready for Independent Review: I prepared the deliverable for "${task.title}".\n\n` +
         `Executive Summary:\n${deliverable.summary}\n\n` +
-        `Key Deliverables & Findings:\n${deliverable.keyFindings.map((k) => `• ${k}`).join('\n')}\n\n` +
+        `Key Deliverables & Findings:\n${deliverable.keyFindings.map((k: string) => `• ${k}`).join('\n')}\n\n` +
         `The deliverable is awaiting independent reviewer verification before completion.`
       );
 
