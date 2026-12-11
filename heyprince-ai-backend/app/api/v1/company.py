@@ -13,6 +13,7 @@ from app.company.discussions import (
     get_employee_by_id
 )
 from app.core.database import db
+from app.llm.router import llm_router
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -35,13 +36,83 @@ class ProposeAgentRequest(BaseModel):
     capability_gap: str
     business_justification: str
 
+class TaskExecutionRequest(BaseModel):
+    agent: Dict[str, Any]
+    task_title: str
+    task_description: str
+    acceptance_criteria: List[str] = []
+
+@router.post("/tasks/generate")
+async def generate_task_deliverable(
+    req: TaskExecutionRequest,
+    auth: Dict[str, Any] = Depends(verify_internal_auth)
+):
+    agent = req.agent or {}
+    agent_name = str(agent.get("name") or agent.get("id") or "Specialist")
+    role = str(agent.get("display_title") or "Specialist")
+    department = str(agent.get("department") or "Operations")
+    personality = str(agent.get("personality_archetype") or "Analytical")
+    directive = str(agent.get("system_prompt_overlay") or "Execute the assigned work carefully.")
+
+    system_prompt = f"""
+You are {agent_name}, {role} in the {department} department at HeyPrince.
+Personality: {personality}
+Role directive: {directive}
+
+Prepare a professional draft work product for the CEO.
+EXECUTION HONESTY RULES:
+- This endpoint has no live browser, repository, CMS, analytics, or deployment tools attached.
+- Never claim code was changed, a website was audited, a page was published, a lead was contacted, a benchmark was measured, or acceptance criteria were verified.
+- Never invent search volumes, traffic, performance metrics, client facts, ROI, or completion percentages.
+- Separate proposed actions from completed actions. State what evidence is missing before independent review.
+- Return only JSON with keys: summary, details, keyFindings, metrics.
+- metrics must include executionStatus="draft_only" and evidenceCollected=false.
+NO EM DASHES.
+"""
+    user_prompt = f"""
+TASK: {req.task_title}
+INSTRUCTIONS: {req.task_description}
+ACCEPTANCE CRITERIA:
+{chr(10).join('- ' + item for item in req.acceptance_criteria)}
+
+Prepare a useful, role-specific draft work product and an execution checklist.
+Do not claim any production or external action has happened.
+"""
+
+    try:
+        result = await llm_router.generate(
+            prompt=user_prompt,
+            system=system_prompt,
+            task_type="balanced",
+            temperature=0.3,
+            format_json=True
+        )
+        parsed = result.get("json") or json.loads(result.get("text", "{}"))
+        if not isinstance(parsed, dict):
+            raise ValueError("Model response was not a JSON object")
+        deliverable = {
+            "summary": str(parsed.get("summary") or f"Draft work product prepared for {req.task_title}. Execution remains pending."),
+            "details": str(parsed.get("details") or "No detailed work product was returned."),
+            "keyFindings": parsed.get("keyFindings") if isinstance(parsed.get("keyFindings"), list) else [],
+            "metrics": {
+                **(parsed.get("metrics") if isinstance(parsed.get("metrics"), dict) else {}),
+                "executionStatus": "draft_only",
+                "evidenceCollected": False
+            },
+            "executionStatus": "draft_only"
+        }
+        return {"success": True, "deliverable": deliverable, "provider": result.get("provider"), "model": result.get("model")}
+    except Exception as exc:
+        logger.exception("[API:Company] Python task deliverable generation failed")
+        raise HTTPException(status_code=502, detail=f"Python task deliverable generation failed: {exc}")
+
 @router.get("/overview")
 async def get_overview(auth: Dict[str, Any] = Depends(verify_internal_auth)):
     employees = await get_all_employees()
     rooms = await get_virtual_rooms()
-    disc_rows = await db.query("SELECT * FROM company_discussions WHERE status = 'in_progress' ORDER BY created_at DESC;")
+    disc_rows = await db.query("SELECT * FROM company_discussions WHERE status = 'in_progress' AND archived_at IS NULL ORDER BY created_at DESC;")
     prop_rows = await db.query("SELECT COUNT(*) as count FROM company_proposals WHERE status = 'pending_approval';")
-    task_rows = await db.query("SELECT COUNT(*) as count FROM company_tasks WHERE status IN ('pending', 'in_progress', 'review_ready');")
+    task_rows = await db.query("SELECT COUNT(*) as count FROM company_tasks WHERE archived_at IS NULL AND status IN ('pending', 'in_progress', 'review_ready');")
     
     return {
         "success": True,

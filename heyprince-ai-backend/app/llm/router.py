@@ -325,3 +325,22 @@ class LLMRouter:
 
 # Singleton instance
 llm_router = LLMRouter()
+
+
+
+async def route_llm_request(
+    system_prompt: Optional[str] = None,
+    user_prompt: str = "",
+    temperature: float = 0.7,
+    **kwargs: Any,
+) -> Dict[str, Any]:
+    """Backward-compatible adapter for agents using the legacy router API."""
+    result = await llm_router.generate(
+        prompt=user_prompt,
+        system=system_prompt,
+        temperature=temperature,
+        **kwargs,
+    )
+    if "model_used" not in result and result.get("model"):
+        result["model_used"] = result["model"]
+    return result

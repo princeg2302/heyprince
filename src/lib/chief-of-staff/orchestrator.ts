@@ -100,7 +100,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
         taskSuccess = true;
         console.log('[Chief Orchestrator] Agent executed successfully via dedicated Python AI backend.');
       } else {
-        console.warn('[Chief Orchestrator] Python backend delegation failed, falling back to local TypeScript agent:', pythonRes.error);
+        throw new Error(`Python AI backend execution failed for ${normalizedAgentId}; TypeScript fallback is disabled when Python is configured. ${pythonRes.error || 'No result returned.'}`);
       }
     }
 

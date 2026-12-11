@@ -102,6 +102,8 @@ class ContentResearcherAgent(BaseAgent):
         cover = await generate_cover_image(
             article["title"],
             article.get("categoryName", "Tech"),
+            excerpt=article.get("excerpt"),
+            sections=article.get("sections") or [],
         )
         article["coverImage"] = cover.get("url", "")
 

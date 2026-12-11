@@ -135,7 +135,7 @@ async def advance_discussion_turn(discussion_id: str) -> Dict[str, Any]:
     Alex Vance analyzes discourse, summons the appropriate specialist,
     generates their response in-character, and inserts the message.
     """
-    disc_rows = await db.query("SELECT * FROM company_discussions WHERE id = $1 LIMIT 1;", uuid.UUID(discussion_id))
+    disc_rows = await db.query("SELECT * FROM company_discussions WHERE id = $1 AND archived_at IS NULL LIMIT 1;", uuid.UUID(discussion_id))
     if not disc_rows:
         raise ValueError(f"Discussion {discussion_id} not found")
     discussion = disc_rows[0]
@@ -154,7 +154,7 @@ async def advance_discussion_turn(discussion_id: str) -> Dict[str, Any]:
         SELECT m.*, e.name as sender_name, e.display_title as sender_role
         FROM company_messages m
         JOIN company_employees e ON m.sender_id = e.id
-        WHERE m.discussion_id = $1
+        WHERE m.discussion_id = $1 AND m.archived_at IS NULL
         ORDER BY m.created_at ASC;
         """,
         uuid.UUID(discussion_id)
@@ -246,7 +246,7 @@ Keep response to 2 to 3 concise, impactful sentences. Do not use em-dashes.
         SET turn_count = turn_count + 1,
             tokens_consumed = tokens_consumed + 60,
             updated_at = NOW()
-        WHERE id = $1;
+        WHERE id = $1 AND archived_at IS NULL;
         """,
         uuid.UUID(discussion_id)
     )
@@ -263,7 +263,7 @@ async def conclude_company_discussion(discussion_id: str) -> Dict[str, Any]:
     Adjourns the meeting, synthesizes findings, and yields a formal CEO Proposal or Task.
     Releases all employees back to 'idle'.
     """
-    disc_rows = await db.query("SELECT * FROM company_discussions WHERE id = $1 LIMIT 1;", uuid.UUID(discussion_id))
+    disc_rows = await db.query("SELECT * FROM company_discussions WHERE id = $1 AND archived_at IS NULL LIMIT 1;", uuid.UUID(discussion_id))
     if not disc_rows:
         raise ValueError(f"Discussion {discussion_id} not found")
     discussion = disc_rows[0]
@@ -273,7 +273,7 @@ async def conclude_company_discussion(discussion_id: str) -> Dict[str, Any]:
         SELECT m.*, e.name as sender_name 
         FROM company_messages m
         JOIN company_employees e ON m.sender_id = e.id
-        WHERE m.discussion_id = $1
+        WHERE m.discussion_id = $1 AND m.archived_at IS NULL
         ORDER BY m.created_at ASC;
         """,
         uuid.UUID(discussion_id)
@@ -354,7 +354,7 @@ NO EM DASHES.
             conclusion = $1,
             concluded_at = NOW(),
             updated_at = NOW()
-        WHERE id = $2;
+        WHERE id = $2 AND archived_at IS NULL;
         """,
         json.dumps(conclusion_data),
         uuid.UUID(discussion_id)

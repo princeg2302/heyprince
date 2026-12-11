@@ -1,4 +1,4 @@
-import { query } from '../outreach/db';
+import { getOutreachPool, query } from '../outreach/db';
 import {
   CompanyEmployee,
   CompanyRoom,
@@ -152,7 +152,7 @@ export async function getAllRooms(): Promise<CompanyRoom[]> {
   // Attach latest discussion for each room (active or concluded)
   for (const r of rooms) {
     const latest = await query<CompanyDiscussion>(
-      `SELECT * FROM company_discussions WHERE room_id = $1 ORDER BY created_at DESC LIMIT 1;`,
+      `SELECT * FROM company_discussions WHERE room_id = $1 AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1;`,
       [r.id]
     );
     r.active_discussion = latest[0] || null;
@@ -168,31 +168,14 @@ export async function getRoomById(id: string): Promise<CompanyRoom | null> {
 export async function getLatestDiscussionForRoom(roomId: string): Promise<CompanyDiscussion | null> {
   const targetRoom = roomId || 'company_hq';
   const rows = await query<CompanyDiscussion>(
-    `SELECT * FROM company_discussions WHERE room_id = $1 ORDER BY created_at DESC LIMIT 1;`,
+    `SELECT * FROM company_discussions
+     WHERE room_id = $1 AND status = 'in_progress' AND archived_at IS NULL
+     ORDER BY updated_at DESC LIMIT 1;`,
     [targetRoom]
   );
-  if (rows[0]) return rows[0];
-
-  // If company_hq has no discussion yet, initialize the primary unified discussion
-  if (targetRoom === 'company_hq') {
-    const newDisc = await query<CompanyDiscussion>(`
-      INSERT INTO company_discussions (
-        room_id, title, objective, moderator_id, participant_ids, status, token_budget, max_turns
-      ) VALUES (
-        'company_hq',
-        'HeyPrince Autonomous AI Company Floor',
-        'Continuous all-hands collaboration, strategic growth, technical execution, and CEO directives',
-        'alex_vance',
-        ARRAY['alex_vance', 'elena_rostova', 'marcus_sterling', 'liam_thorne', 'david_chen', 'sophia_reynolds'],
-        'in_progress',
-        50000,
-        0
-      ) RETURNING *;
-    `);
-    return newDisc[0] || null;
-  }
-
-  return null;
+  // Reads must stay side-effect free. Discussions are created only by an
+  // explicit CEO/admin request or a separately verified opportunity workflow.
+  return rows[0] || null;
 }
 
 // ============================================================================
@@ -260,7 +243,7 @@ export async function createDiscussion(params: {
 
 export async function getDiscussionById(id: string): Promise<CompanyDiscussion | null> {
   const rows = await query<CompanyDiscussion>(
-    `SELECT * FROM company_discussions WHERE id = $1 LIMIT 1;`,
+    `SELECT * FROM company_discussions WHERE id = $1 AND archived_at IS NULL LIMIT 1;`,
     [id]
   );
   return rows[0] || null;
@@ -268,7 +251,7 @@ export async function getDiscussionById(id: string): Promise<CompanyDiscussion |
 
 export async function getActiveDiscussions(limit = 10): Promise<CompanyDiscussion[]> {
   return await query<CompanyDiscussion>(
-    `SELECT * FROM company_discussions WHERE status = 'in_progress' ORDER BY updated_at DESC LIMIT $1;`,
+    `SELECT * FROM company_discussions WHERE status = 'in_progress' AND archived_at IS NULL ORDER BY updated_at DESC LIMIT $1;`,
     [limit]
   );
 }
@@ -339,7 +322,7 @@ export async function getDiscussionMessages(discussionId: string): Promise<Compa
        COALESCE(e.avatar_url, '/assets/cropped-prince-profile.webp') as sender_avatar
      FROM company_messages m
      LEFT JOIN company_employees e ON m.sender_id = e.id
-     WHERE m.discussion_id = $1
+     WHERE m.discussion_id = $1 AND m.archived_at IS NULL
      ORDER BY m.created_at ASC;`,
     [discussionId]
   );
@@ -459,6 +442,32 @@ export async function createCompanyTask(params: {
   return rows[0];
 }
 
+export async function hasRecentCompanyTaskFingerprint(
+  issueFingerprint: string,
+  fallbackTitle?: string,
+  lookbackDays = 7
+): Promise<boolean> {
+  const rows = await query<{ found: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM company_tasks
+       WHERE archived_at IS NULL
+         AND (
+           (
+             execution_payload->>'issueFingerprint' = $1
+             OR ($2::text IS NOT NULL AND title = $2)
+           )
+           AND (
+             status IN ('pending', 'in_progress', 'review_ready')
+             OR created_at >= NOW() - ($3::int * INTERVAL '1 day')
+           )
+         )
+     ) AS found;`,
+    [issueFingerprint, fallbackTitle || null, Math.max(1, Math.min(30, Math.floor(lookbackDays)))]
+  );
+  return Boolean(rows[0]?.found);
+}
+
 export async function getCompanyTasks(filters?: {
   assignedTo?: string;
   status?: TaskStatus;
@@ -472,7 +481,7 @@ export async function getCompanyTasks(filters?: {
     FROM company_tasks t
     LEFT JOIN company_employees ae ON t.assigned_to = ae.id
     LEFT JOIN company_employees re ON t.reviewer_id = re.id
-    WHERE 1=1
+    WHERE t.archived_at IS NULL
   `;
   const params: any[] = [];
 
@@ -510,7 +519,7 @@ export async function getCompanyTaskById(id: string): Promise<CompanyTask | null
      FROM company_tasks t
      LEFT JOIN company_employees ae ON t.assigned_to = ae.id
      LEFT JOIN company_employees re ON t.reviewer_id = re.id
-     WHERE t.id = $1 LIMIT 1;`,
+     WHERE t.id = $1 AND t.archived_at IS NULL LIMIT 1;`,
     [id]
   );
   return rows[0] || null;
@@ -729,10 +738,10 @@ export async function getCompanyOverview(): Promise<CompanyOverviewSummary> {
     `SELECT COUNT(*)::text as count FROM company_proposals WHERE status = 'pending_approval';`
   );
   const taskCountRows = await query<{ count: string }>(
-    `SELECT COUNT(*)::text as count FROM company_tasks WHERE status IN ('pending', 'in_progress', 'review_ready');`
+    `SELECT COUNT(*)::text as count FROM company_tasks WHERE archived_at IS NULL AND status IN ('pending', 'in_progress', 'review_ready');`
   );
   const tokenRows = await query<{ sum: string }>(
-    `SELECT COALESCE(SUM(tokens_consumed), 0)::text as sum FROM company_discussions;`
+    `SELECT COALESCE(SUM(tokens_consumed), 0)::text as sum FROM company_discussions WHERE archived_at IS NULL;`
   );
 
   return {
@@ -1120,3 +1129,99 @@ export async function getLatestDailyCompanyReport(): Promise<DailyCompanyReport 
   return rows[0] || null;
 }
 
+
+
+export type ArchivedHistoryItem = {
+  id: string;
+  record_type: 'discussion' | 'message' | 'company_task' | 'chief_task' | 'activity_log';
+  title: string;
+  archived_at: string;
+  archive_reason: string | null;
+};
+
+export async function getArchivedCompanyHistory(limit = 100, offset = 0): Promise<ArchivedHistoryItem[]> {
+  return query<ArchivedHistoryItem>(
+    `SELECT * FROM (
+      SELECT id::text AS id, 'discussion'::text AS record_type, title,
+             archived_at, archive_reason
+      FROM company_discussions WHERE archived_at IS NOT NULL
+      UNION ALL
+      SELECT id::text, 'message'::text, LEFT(content, 140),
+             archived_at, archive_reason
+      FROM company_messages WHERE archived_at IS NOT NULL
+      UNION ALL
+      SELECT id::text, 'company_task'::text, title,
+             archived_at, archive_reason
+      FROM company_tasks WHERE archived_at IS NOT NULL
+      UNION ALL
+      SELECT id::text, 'chief_task'::text, task_type,
+             archived_at, archive_reason
+      FROM chief_tasks WHERE archived_at IS NOT NULL
+      UNION ALL
+      SELECT id::text, 'activity_log'::text, action,
+             archived_at, archive_reason
+      FROM chief_activity_logs WHERE archived_at IS NOT NULL
+    ) archived
+    ORDER BY archived_at DESC, record_type ASC, id ASC
+    LIMIT $1 OFFSET $2;`,
+    [Math.max(1, Math.min(201, Math.floor(limit))), Math.max(0, Math.floor(offset))]
+  );
+}
+
+export async function restoreArchivedCompanyHistory(
+  recordType: ArchivedHistoryItem['record_type'],
+  id: string
+): Promise<boolean> {
+  const tableByType: Record<ArchivedHistoryItem['record_type'], string> = {
+    discussion: 'company_discussions',
+    message: 'company_messages',
+    company_task: 'company_tasks',
+    chief_task: 'chief_tasks',
+    activity_log: 'chief_activity_logs',
+  };
+  const table = tableByType[recordType];
+  const client = await getOutreachPool().connect();
+
+  try {
+    await client.query('BEGIN');
+    const rows = await client.query<{ id: string }>(
+      `UPDATE ${table}
+       SET archived_at = NULL, archive_reason = NULL
+       WHERE id::text = $1 AND archived_at IS NOT NULL
+       RETURNING id::text AS id;`,
+      [id]
+    );
+
+    if (rows.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    // Messages are displayed through their parent discussion. Restoring either
+    // a discussion or one of its messages must not leave the parent hidden.
+    if (recordType === 'discussion') {
+      await client.query(
+        `UPDATE company_messages
+         SET archived_at = NULL, archive_reason = NULL
+         WHERE discussion_id::text = $1 AND archived_at IS NOT NULL;`,
+        [id]
+      );
+    } else if (recordType === 'message') {
+      await client.query(
+        `UPDATE company_discussions
+         SET archived_at = NULL, archive_reason = NULL
+         WHERE id = (SELECT discussion_id FROM company_messages WHERE id::text = $1)
+           AND archived_at IS NOT NULL;`,
+        [id]
+      );
+    }
+
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}

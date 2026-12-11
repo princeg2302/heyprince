@@ -16,7 +16,6 @@ import {
   expireStaleDailyRuns,
 } from './db';
 import { collectDailyNews } from './rss-collector';
-import { generateDailyPost, generateCustomTopicPost } from './content-generator';
 import { generateDailyBlogImages, generateDynamicEditorialImageFallback } from './image-generator';
 import { generateOfficeHumourMeme } from './meme-generator';
 import { createPost } from '../admin-db';
@@ -321,29 +320,21 @@ export async function executeDailyNewsAutomation(params?: {
     if (activeContentType === 'custom_topic' || Boolean(params?.customTopic)) {
       const topicPrompt = params?.customTopic?.trim() || 'Software Architecture, System Design, and Modern Engineering Strategy';
       
-      let pythonSuccess = false;
-      if (isAiBackendEnabled()) {
-        try {
-          const pyRes = await callAiBackend('/api/v1/news/generate', {
-            title: topicPrompt,
-            category: 'Artificial Intelligence',
-            trigger_type: triggerType,
-            save_draft: false,
-          });
-          if (pyRes.ok && pyRes.data?.article) {
-            generated = pyRes.data.article;
-            if (pyRes.data.cover_image) {
-              generated.coverImage = pyRes.data.cover_image;
-            }
-            pythonSuccess = true;
-          }
-        } catch (pyErr) {
-          console.warn('[Orchestrator] Python backend delegation failed, falling back to local TypeScript generator:', pyErr);
-        }
+      if (!isAiBackendEnabled()) {
+        throw new Error('Python AI backend is required for Daily News generation but AI_BACKEND_URL or AI_SERVICE_SECRET is missing.');
       }
-
-      if (!pythonSuccess) {
-        generated = await generateCustomTopicPost(topicPrompt, settings.aiModel);
+      const pyRes = await callAiBackend('/api/v1/news/generate', {
+        title: topicPrompt,
+        category: 'Artificial Intelligence',
+        trigger_type: triggerType,
+        save_draft: false,
+      });
+      if (!pyRes.success || !pyRes.data?.article) {
+        throw new Error(`Python Daily News generation failed: ${pyRes.error || 'No article returned'}`);
+      }
+      generated = pyRes.data.article;
+      if (pyRes.data.cover_image) {
+        generated.coverImage = pyRes.data.cover_image;
       }
 
       await updateDailyRun(run.id, {
@@ -421,31 +412,24 @@ export async function executeDailyNewsAutomation(params?: {
       }
 
       // 5. Stage 2: AI Generation of Humanized Post
-      let pythonTechSuccess = false;
-      if (isAiBackendEnabled()) {
-        try {
-          const topItem = collection.availableItems[0];
-          const pyRes = await callAiBackend('/api/v1/news/generate', {
-            title: topItem?.headline || 'Modern Software Architecture and System Engineering',
-            category: 'Artificial Intelligence',
-            source_url: topItem?.url || '',
-            trigger_type: triggerType,
-            save_draft: false,
-          });
-          if (pyRes.ok && pyRes.data?.article) {
-            generated = pyRes.data.article;
-            if (pyRes.data.cover_image) {
-              generated.coverImage = pyRes.data.cover_image;
-            }
-            pythonTechSuccess = true;
-          }
-        } catch (pyErr) {
-          console.warn('[Orchestrator] Python backend delegation failed for tech news, falling back to local TypeScript generator:', pyErr);
-        }
+      if (!isAiBackendEnabled()) {
+        throw new Error('Python AI backend is required for Daily News generation but AI_BACKEND_URL or AI_SERVICE_SECRET is missing.');
       }
-
-      if (!pythonTechSuccess) {
-        generated = await generateDailyPost(collection.availableItems, settings.aiModel);
+      const topItem = collection.availableItems[0];
+      const pyRes = await callAiBackend('/api/v1/news/generate', {
+        title: topItem?.headline || 'Modern Software Architecture and System Engineering',
+        category: 'Artificial Intelligence',
+        source_url: topItem?.url || '',
+        source_summary: topItem?.summary || '',
+        trigger_type: triggerType,
+        save_draft: false,
+      });
+      if (!pyRes.success || !pyRes.data?.article) {
+        throw new Error(`Python Daily News generation failed: ${pyRes.error || 'No article returned'}`);
+      }
+      generated = pyRes.data.article;
+      if (pyRes.data.cover_image) {
+        generated.coverImage = pyRes.data.cover_image;
       }
 
       // Save selected items for transparency
@@ -466,8 +450,14 @@ export async function executeDailyNewsAutomation(params?: {
       });
     }
 
-    // 5.5 Stage 2.5: Generate 3 Visual Assets (1 Cover + 2 Section Illustrations) & Catalog in Media Vault
-    let coverImageUrl = '';
+    // Python is authoritative for the article cover. Never replace it with a
+    // TypeScript-generated placeholder or silently fall back when it is absent.
+    let coverImageUrl = String((generated as any).coverImage || '');
+    if (!/^https?:\/\//i.test(coverImageUrl) || coverImageUrl === '/assets/blog/photo1.webp') {
+      throw new Error('Python Daily News response did not include a verified generated cover image.');
+    }
+
+    // Section illustrations are supplementary; they cannot replace the Python cover.
     let generatedSectionImages: any[] = [];
     try {
       const blogImages = await generateDailyBlogImages(
@@ -475,26 +465,9 @@ export async function executeDailyNewsAutomation(params?: {
         generated.categoryName,
         generated.sections
       );
-      if (blogImages?.coverImage?.url) {
-        coverImageUrl = blogImages.coverImage.url;
-      }
       generatedSectionImages = blogImages?.sectionImages || [];
     } catch (imgErr) {
-      console.warn('[orchestrator] Blog image generation warning:', imgErr);
-    }
-
-    // Zero-Duplicate Guarantee: If coverImageUrl is empty or placeholder, generate dynamic editorial SVG
-    if (!coverImageUrl || coverImageUrl === '/assets/blog/photo1.webp') {
-      try {
-        const fallbackCard = await generateDynamicEditorialImageFallback(
-          generated.title,
-          generated.categoryName,
-          'cover'
-        );
-        coverImageUrl = fallbackCard.url;
-      } catch (fbErr) {
-        console.warn('[orchestrator] Fallback editorial card generation notice:', fbErr);
-      }
+      console.warn('[orchestrator] Section illustration warning:', imgErr);
     }
 
     // Format section paragraphs to include section illustrations

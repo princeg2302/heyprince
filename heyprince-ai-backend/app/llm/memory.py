@@ -141,3 +141,37 @@ class LongTermMemory:
             return False
 
 memory = LongTermMemory()
+
+
+
+async def query_agent_memory(agent_id: str, topic: str = "all") -> Dict[str, Any]:
+    """Compatibility adapter for agents expecting a combined memory lookup."""
+    company_context = await memory.get_recent_context(
+        category=topic or "all",
+        employee_id=agent_id,
+        limit=10,
+    )
+    agent_learnings = await memory.get_agent_learnings(agent_id=agent_id, limit=10)
+    return {
+        "company_context": company_context,
+        "agent_learnings": agent_learnings,
+    }
+
+
+async def record_agent_learning(
+    agent_id: str,
+    topic: str,
+    insight: str,
+    evidence: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Compatibility adapter that persists verified agent observations."""
+    evidence = evidence or {}
+    return await memory.record_learning(
+        agent_id=agent_id,
+        learning_type="verified_observation",
+        topic_or_entity=topic,
+        lesson=insight,
+        actionable_directive="Base future decisions on verified evidence; do not infer unmeasured business or performance claims.",
+        source_reference=str(evidence.get("draft_id") or "") or None,
+        metadata=evidence,
+    )

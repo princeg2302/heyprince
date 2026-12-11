@@ -26,7 +26,10 @@ class DatabasePool:
                 min_size=2,
                 max_size=10,
                 ssl=ssl_context,
-                command_timeout=30.0
+                command_timeout=30.0,
+                # Supabase Supavisor transaction pooling does not preserve
+                # asyncpg prepared statements across transactions.
+                statement_cache_size=0,
             )
             logger.info("[Database] Connected to Supabase PostgreSQL pool successfully.")
         except Exception as e:

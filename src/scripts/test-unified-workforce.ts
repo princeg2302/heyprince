@@ -44,7 +44,7 @@ async function runTestSuite() {
   await client.connect();
 
   let passed = 0;
-  let total = 8;
+  let total = 9;
 
   try {
     // --------------------------------------------------------------------------
@@ -234,6 +234,42 @@ async function runTestSuite() {
     }
 
     console.log('  ✔ Verified Alex Vance executive handler, stats synchronization, and autonomous floor engine.');
+    passed++;
+
+    // --------------------------------------------------------------------------
+    // TEST J: Archive Safety, Restore, and Serverless Worker Lease
+    // --------------------------------------------------------------------------
+    console.log('▶ [TEST J] Verifying archive visibility, restore support, and durable worker leases...');
+    const companyDbPath = path.resolve(dirname, '../lib/company/db.ts');
+    const companyDbCode = fs.readFileSync(companyDbPath, 'utf8');
+    const outreachDbPath = path.resolve(dirname, '../lib/outreach/db.ts');
+    const outreachDbCode = fs.readFileSync(outreachDbPath, 'utf8');
+    const archiveRoutePath = path.resolve(dirname, '../app/api/admin/company/archive/route.ts');
+    const archiveUiPath = path.resolve(dirname, '../app/(payload)/admin/company/CompanyOfficeClient.tsx');
+    const schemaPath = path.resolve(dirname, '../lib/company/schema.sql');
+
+    if (!workerCode.includes('withWorkerLease') || !outreachDbCode.includes('company_worker_leases') || !outreachDbCode.includes('heartbeat')) {
+      throw new Error('Autonomous workforce is missing durable, heartbeating database lease protection');
+    }
+    if (workerCode.includes('const AGENDAS') || companyDbCode.includes('initialize the primary unified discussion')) {
+      throw new Error('Legacy automatic fixed-agenda or implicit discussion creation is still present');
+    }
+    if (!companyDbCode.includes('getArchivedCompanyHistory') || !companyDbCode.includes('restoreArchivedCompanyHistory')) {
+      throw new Error('Company archive listing or restore operation is missing');
+    }
+    if (!fs.existsSync(archiveRoutePath) || !fs.existsSync(archiveUiPath) || !fs.existsSync(schemaPath)) {
+      throw new Error('Archive API, admin UI, or company schema file is missing');
+    }
+    const archiveUiCode = fs.readFileSync(archiveUiPath, 'utf8');
+    const archiveApiCode = fs.readFileSync(archiveRoutePath, 'utf8');
+    if (!archiveUiCode.includes("activeTab === 'archive'") || !archiveUiCode.includes('handleRestoreArchive')) {
+      throw new Error('AI Company admin archive tab or restore action is missing');
+    }
+    if (!archiveApiCode.includes('getCurrentAdmin') || !archiveApiCode.includes('restoreArchivedCompanyHistory')) {
+      throw new Error('Archive API is missing admin authorization or restore handler');
+    }
+
+    console.log('  ✔ Verified archive API/UI, restore flow, fixed-agenda removal, and durable worker lease.');
     passed++;
 
     console.log('\n================================================================');

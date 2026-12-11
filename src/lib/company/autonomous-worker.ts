@@ -2,9 +2,9 @@ import {
   getAllEmployees,
   createCompanyTask,
   getCompanyTasks,
+  hasRecentCompanyTaskFingerprint,
   updateEmployeeStatus,
   getLatestDiscussionForRoom,
-  createDiscussion,
 } from './db';
 import {
   auditLiveWebsiteLatency,
@@ -17,6 +17,7 @@ import {
   finishAndSynthesizeDiscussion,
 } from './orchestrator';
 import { recordCompanyMemory } from './memory';
+import { withWorkerLease } from '@/lib/outreach/db';
 
 export interface AutonomousCycleReport {
   timestamp: string;
@@ -56,7 +57,7 @@ export async function triggerOpportunisticAutonomousCycle(minIntervalMs = 10 * 6
   }
 }
 
-export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport> {
+async function runAutonomousCompanyCycleUnlocked(): Promise<AutonomousCycleReport> {
   const timestamp = new Date().toISOString();
   const actionsTaken: AutonomousCycleReport['actionsTaken'] = [];
 
@@ -65,28 +66,38 @@ export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport
   const slowCount = latencyAudit.data.slowOrFailingCount || 0;
 
   if (slowCount > 0) {
-    const existingTasks = await getCompanyTasks({ assignedTo: 'david_chen' });
-    const hasActiveTask = existingTasks.some((t) => t.status === 'in_progress' || t.status === 'pending');
+    const affectedRoutes = (latencyAudit.data.allRoutes || [])
+      .filter((route: any) => route.responseTimeMs > 1500 || !route.ok)
+      .map((route: any) => ({
+        route: String(route.route),
+        status: Number(route.status || 0),
+        state: route.ok ? 'slow' : 'failed',
+      }))
+      .sort((a: any, b: any) => a.route.localeCompare(b.route));
+    const issueFingerprint = `latency:${JSON.stringify(affectedRoutes.length ? affectedRoutes : { slowCount })}`;
+    const fallbackTitle = `Remediate Latency Baseline: ${slowCount} flagged routes`;
+    const alreadyTracked = await hasRecentCompanyTaskFingerprint(issueFingerprint, fallbackTitle, 7);
 
-    if (!hasActiveTask) {
+    if (!alreadyTracked) {
       const task = await createCompanyTask({
         assignedTo: 'david_chen',
         assignedBy: 'alex_vance',
         reviewerId: 'alex_vance',
-        title: `Remediate Latency Baseline: ${slowCount} flagged routes`,
+        title: fallbackTitle,
         description: `Autonomous probe detected ${slowCount} routes with latency > 1500ms. Analyze server queries and tune caching headers.`,
         acceptanceCriteria: [
           'Verify TTFB on all core routes stays under 500ms',
           'Ensure zero HTTP 4xx/5xx responses',
         ],
         priority: 'high',
+        executionPayload: { issueFingerprint, affectedRoutes },
       });
 
       actionsTaken.push({
         type: 'task_created',
         title: task.title,
         department: 'Infrastructure',
-        details: { taskId: task.id, slowCount },
+        details: { taskId: task.id, slowCount, issueFingerprint },
       });
     }
   }
@@ -96,28 +107,31 @@ export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport
   const missingMeta = seoAudit.data.missingMetaDescriptionCount || 0;
 
   if (missingMeta > 0) {
-    const elenaTasks = await getCompanyTasks({ assignedTo: 'elena_rostova' });
-    const hasActiveSeoTask = elenaTasks.some((t) => t.status === 'in_progress' || t.status === 'pending');
+    const missingMetaSlugs = (seoAudit.data.missingMetaSlugs || []).map(String).sort();
+    const issueFingerprint = `seo-meta:${JSON.stringify(missingMetaSlugs.length ? missingMetaSlugs : { missingMeta })}`;
+    const fallbackTitle = `SEO Metadata Optimization: ${missingMeta} articles needing descriptions`;
+    const alreadyTracked = await hasRecentCompanyTaskFingerprint(issueFingerprint, fallbackTitle, 7);
 
-    if (!hasActiveSeoTask) {
+    if (!alreadyTracked) {
       const task = await createCompanyTask({
         assignedTo: 'elena_rostova',
         assignedBy: 'alex_vance',
         reviewerId: 'marcus_sterling',
-        title: `SEO Metadata Optimization: ${missingMeta} articles needing descriptions`,
+        title: fallbackTitle,
         description: `Automated audit identified ${missingMeta} published posts lacking dedicated meta descriptions. Author high-CTR meta snippets.`,
         acceptanceCriteria: [
           'Draft compelling 130-155 character meta descriptions for flagged posts',
           'Validate keyword density without keyword stuffing',
         ],
         priority: 'medium',
+        executionPayload: { issueFingerprint, missingMetaSlugs },
       });
 
       actionsTaken.push({
         type: 'task_created',
         title: task.title,
         department: 'Growth',
-        details: { taskId: task.id, missingMeta },
+        details: { taskId: task.id, missingMeta, issueFingerprint },
       });
     }
   }
@@ -174,43 +188,9 @@ export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport
         }
       }
     } else {
-      const AGENDAS = [
-        {
-          title: 'Daily 9:00 AM All-Hands Synchronization: Revenue, Blockers & Production Priorities',
-          objective: 'Synchronize daily cross-departmental focus between SEO, engineering latency, tech content publication, and client lead pipeline.',
-        },
-        {
-          title: 'High-Intent Commercial Keyword Expansion & Organic Inbound Acquisition',
-          objective: 'Elena Rostova and Liam Thorne collaborate to capture high-value organic searches for Next.js, AI automation, and IT consulting.',
-        },
-        {
-          title: 'Core Web Vitals & Sub-250ms Mobile TTFB Architecture',
-          objective: 'David Chen leads technical audit on server-side query latency, Redis caching, and edge routing performance.',
-        },
-        {
-          title: 'Emerging AI Architecture & Production Engineering Thought Leadership',
-          objective: 'Marcus Sterling presents deep-dive technical insights for CEO review and LinkedIn distribution.',
-        },
-      ];
-
-      const chosenAgenda = AGENDAS[Math.floor(Math.random() * AGENDAS.length)];
-      const newDisc = await createDiscussion({
-        roomId: 'company_hq',
-        title: chosenAgenda.title,
-        objective: chosenAgenda.objective,
-        moderatorId: 'alex_vance',
-        participantIds: ['alex_vance', 'elena_rostova', 'marcus_sterling', 'liam_thorne', 'david_chen', 'sophia_reynolds'],
-        tokenBudget: 50000,
-        maxTurns: 8,
-      });
-
-      await advanceDiscussionTurn(newDisc.id, { forcedSpeakerId: 'alex_vance' });
-      actionsTaken.push({
-        type: 'discussion_initiated',
-        title: `Initiated All-Hands Agenda: ${chosenAgenda.title}`,
-        department: 'Executive',
-        details: { discussionId: newDisc.id, kickoffBy: 'alex_vance' },
-      });
+      // Do not manufacture recurring meetings. A new discussion must be opened
+      // from a concrete, deduplicated opportunity or an explicit CEO request.
+      console.info('[AutonomousWorker] No active discussion. No evidence-backed agenda is queued; skipping meeting creation.');
     }
   } catch (discErr) {
     console.warn('[AutonomousWorker] Discussion engine warning:', discErr);
@@ -271,4 +251,27 @@ export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport
     actionsTaken,
     summary,
   };
+}
+
+
+/**
+ * Durable cross-instance lease prevents overlapping cron/manual invocations
+ * across separate Vercel serverless instances.
+ */
+export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport> {
+  const locked = await withWorkerLease(724202611, runAutonomousCompanyCycleUnlocked);
+  if (!locked.acquired || !locked.result) {
+    const timestamp = new Date().toISOString();
+    return {
+      timestamp,
+      auditsExecuted: {
+        websiteLatency: { averageMs: 0, slowRoutes: 0 },
+        seoAudit: { audited: 0, missingMeta: 0 },
+        leadAudit: { totalBusinesses: 0 },
+      },
+      actionsTaken: [],
+      summary: 'Skipped: another autonomous workforce cycle already holds the database lock.',
+    };
+  }
+  return locked.result;
 }
