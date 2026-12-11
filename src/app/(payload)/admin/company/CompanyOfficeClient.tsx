@@ -1360,7 +1360,7 @@ export default function CompanyOfficeClient() {
               <h2 className="co-stage-title" style={{ fontSize: '1.4rem' }}>Archived Company History</h2>
               <p className="co-stage-sub">Older discussions, messages, tasks and activity logs are preserved here. Restore a record to return it to normal views.</p>
             </div>
-            <button onClick={fetchArchive} disabled={archiveLoading} className="co-btn co-btn-secondary">
+            <button onClick={() => fetchArchive(true)} disabled={archiveLoading} className="co-btn co-btn-secondary">
               <RefreshCw style={{ width: 14, height: 14 }} /> Refresh archive
             </button>
           </div>
