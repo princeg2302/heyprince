@@ -846,3 +846,33 @@ export async function getOutreachAnalyticsSummary(): Promise<{
   };
 }
 
+
+
+/**
+ * Execute one worker cycle under a PostgreSQL session advisory lock.
+ * The lock and unlock use the same checked-out client so it remains reliable
+ * across serverless instances and pooled connections.
+ */
+export async function withAdvisoryLock<T>(
+  lockKey: number,
+  work: () => Promise<T>
+): Promise<{ acquired: boolean; result?: T }> {
+  const client = await getOutreachPool().connect();
+  let acquired = false;
+  try {
+    const lockResult = await client.query('SELECT pg_try_advisory_lock($1) AS locked;', [lockKey]);
+    acquired = Boolean(lockResult.rows[0]?.locked);
+    if (!acquired) return { acquired: false };
+    return { acquired: true, result: await work() };
+  } finally {
+    if (acquired) {
+      try {
+        await client.query('SELECT pg_advisory_unlock($1);', [lockKey]);
+      } finally {
+        client.release();
+      }
+    } else {
+      client.release();
+    }
+  }
+}
