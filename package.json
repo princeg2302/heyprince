@@ -25,7 +25,7 @@
     "migrate:video": "npx tsx src/scripts/migrate-video-studio.ts",
     "test:video": "npx tsx src/scripts/test-video-studio-suite.ts",
     "migrate:overhaul": "npx tsx src/scripts/migrate-intelligence-overhaul.ts",
-    "test:workforce-static": "npx tsx src/scripts/test-workforce-archive-static.ts"
+    "test:workforce-static": "node src/scripts/test-workforce-archive-static.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1171.0",
