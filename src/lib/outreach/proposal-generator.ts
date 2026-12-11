@@ -2,7 +2,7 @@ import { getBusinessById, getContactsForBusiness, getLatestAuditForBusiness, que
 import { aiEngineService } from './ai/service';
 import { evaluateLeadContactChannels } from './qualification';
 import { generateOutreachIdempotencyKey } from '../deduplication';
-import { createContentDraft, updateDraftContent } from '../chief-of-staff/db';
+import { createContentDraft } from '../chief-of-staff/db';
 import { ChiefContentDraft } from '../chief-of-staff/types';
 import { normalizeDomain } from '../deduplication';
 import { callAiBackend, isAiBackendEnabled } from '../ai-backend-client';
@@ -110,7 +110,6 @@ export async function generateLeadProposal(
     const primaryContactEmail = primaryContact?.email || (meta.has_email ? meta.email : undefined);
     const primaryContactName = primaryContact?.name || undefined;
     const primaryPhone = meta.phone || primaryContact?.phone || undefined;
-    const targetRecipient = primaryContactName || business.name;
 
     // 5. Build Evidence and Recommendations
     const evidenceList: string[] = [];
@@ -135,9 +134,6 @@ export async function generateLeadProposal(
       }
     }
 
-    if (evidenceList.length === 0) {
-      evidenceList.push('Legacy web architecture with modernization opportunities for speed, SEO, and bookings');
-    }
 
     const calculatedScore = Math.min(
       Math.max(Math.round((aiRecord.confidence_level || 0.8) * 100), 65),
@@ -150,16 +146,11 @@ export async function generateLeadProposal(
     // 6. Channel-Specific Pitch Copy
     const emailSubject = pythonProposal.emailSubject;
 
-    let emailBody = pythonProposal.emailBody;
-    if (!emailBody || emailBody.length < 50) {
-      emailBody = `Hi ${targetRecipient} Team,\n\nI was analyzing web platforms in the ${business.industry || business.category || 'digital business'} space and spent some time reviewing ${canonical || 'your website'}.\n\nYour business has strong momentum, but I noticed a couple of technical bottlenecks that might be impacting customer conversion and Google rankings:\n`;
-      for (const ev of evidenceList) {
-        emailBody += `• ${ev}\n`;
-      }
-      emailBody += `\nI specialize in sub-second Next.js web applications, full-stack cloud engineering, and WordPress/WooCommerce speed optimization.\n\nWould you be open to a 2-minute video breakdown showing exactly where the performance gains are?\n\nBest regards,\nPrince\nSenior Full Stack Engineer & IT Consultant\nhttps://heyprince.in`;
-    }
-
+    const emailBody = pythonProposal.emailBody;
     const whatsappPitch = pythonProposal.whatsAppPitch;
+    if (emailBody.trim().length < 50 || whatsappPitch.trim().length < 20 || !emailSubject.trim()) {
+      return { success: false, error: 'Python proposal did not meet minimum draft quality requirements; no fallback copy was generated.' };
+    }
 
     // 7. Generate Idempotency Key
     const idempotencyKey = generateOutreachIdempotencyKey(
