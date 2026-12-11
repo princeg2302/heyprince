@@ -457,10 +457,10 @@ export async function hasRecentCompanyTaskFingerprint(
            execution_payload->>'issueFingerprint' = $1
            OR ($2::text IS NOT NULL AND title = $2)
          )
-     ) AS exists;`,
+     ) AS found;`,
     [issueFingerprint, fallbackTitle || null, Math.max(1, Math.min(30, Math.floor(lookbackDays)))]
   );
-  return Boolean(rows[0]?.exists);
+  return Boolean(rows[0]?.found);
 }
 
 export async function getCompanyTasks(filters?: {
