@@ -1113,7 +1113,7 @@ export type ArchivedHistoryItem = {
   archive_reason: string | null;
 };
 
-export async function getArchivedCompanyHistory(limit = 100): Promise<ArchivedHistoryItem[]> {
+export async function getArchivedCompanyHistory(limit = 100, offset = 0): Promise<ArchivedHistoryItem[]> {
   return query<ArchivedHistoryItem>(
     `SELECT * FROM (
       SELECT id::text AS id, 'discussion'::text AS record_type, title,
@@ -1137,8 +1137,8 @@ export async function getArchivedCompanyHistory(limit = 100): Promise<ArchivedHi
       FROM chief_activity_logs WHERE archived_at IS NOT NULL
     ) archived
     ORDER BY archived_at DESC
-    LIMIT $1;`,
-    [limit]
+    LIMIT $1 OFFSET $2;`,
+    [Math.max(1, Math.min(201, Math.floor(limit))), Math.max(0, Math.floor(offset))]
   );
 }
 
