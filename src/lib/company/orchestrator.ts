@@ -464,9 +464,9 @@ export async function processCompanyTask(taskId: string): Promise<{
   const agent = await getEmployeeById(task.assigned_to);
 
   // 3. Generate authentic, specialized deliverable
-  let deliverable;
+  let deliverable: Awaited<ReturnType<typeof generateTaskExecutionDeliverable>>;
   try {
-    const deliverable = await generateTaskExecutionDeliverable({
+    deliverable = await generateTaskExecutionDeliverable({
     agent: agent || {
       id: task.assigned_to,
       legacy_agent_id: null,
