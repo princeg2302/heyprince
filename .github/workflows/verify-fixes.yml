@@ -7,7 +7,7 @@ on:
     branches: [fix/automation-security-reliability, fix/ai-workforce-archive-scheduler]
 
 concurrency:
-  group: verify-fixes-${{ github.ref }}
+  group: verify-fixes-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 
 permissions:
