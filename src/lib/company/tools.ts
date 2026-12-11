@@ -216,7 +216,9 @@ export async function getLiveCompanyOverviewMetrics(
 }
 
 /**
- * Execute tool dynamically based on department or context
+ * Execute only a tool whose intent is explicit in the request.
+ * Department membership alone must never trigger an unrelated audit.
+ * Tool failures intentionally propagate so the caller can report a real failure.
  */
 export async function executeRelevantAgentTool(
   employee: CompanyEmployee,
@@ -224,25 +226,23 @@ export async function executeRelevantAgentTool(
 ): Promise<ToolExecutionResult | null> {
   const queryLower = (topicOrObjective || '').toLowerCase();
 
-  try {
-    if (employee.department === 'Infrastructure' || queryLower.includes('latency') || queryLower.includes('speed') || queryLower.includes('cwv') || queryLower.includes('uptime')) {
-      return await auditLiveWebsiteLatency(employee.id);
-    }
+  const asksForWebsiteAudit =
+    /\\b(audit|check|inspect|test|monitor|diagnos(e|is))\\b/.test(queryLower) &&
+    /\\b(website|site|latency|speed|performance|cwv|uptime|availability|http|route)\\b/.test(queryLower);
+  const asksForSeoAudit =
+    /\\b(audit|check|inspect|review|analy[sz]e)\\b/.test(queryLower) &&
+    /\\b(seo|keyword|search traffic|meta title|meta description|indexing)\\b/.test(queryLower);
+  const asksForLeadAudit =
+    /\\b(audit|check|inspect|analy[sz]e|report|show)\\b/.test(queryLower) &&
+    /\\b(leads?|clients?|pipeline|businesses|outreach|revenue)\\b/.test(queryLower);
+  const asksForCompanyOverview =
+    /\\b(show|summari[sz]e|report|overview|status|metrics)\\b/.test(queryLower) &&
+    /\\b(company|business|services|published posts|operations|workforce)\\b/.test(queryLower);
 
-    if (employee.department === 'Growth' || queryLower.includes('seo') || queryLower.includes('keyword') || queryLower.includes('traffic') || queryLower.includes('meta')) {
-      return await auditLiveDatabaseSeo(employee.id);
-    }
-
-    if (employee.department === 'Sales' || queryLower.includes('lead') || queryLower.includes('client') || queryLower.includes('revenue') || queryLower.includes('outreach')) {
-      return await auditLiveLeadIntelligence(employee.id);
-    }
-
-    if (employee.department === 'Executive' || employee.department === 'Editorial' || queryLower.includes('growth') || queryLower.includes('service') || queryLower.includes('company')) {
-      return await getLiveCompanyOverviewMetrics(employee.id);
-    }
-  } catch (err) {
-    console.warn(`[ToolExecution] Failed to execute tool for ${employee.id}:`, err);
-  }
+  if (asksForWebsiteAudit) return auditLiveWebsiteLatency(employee.id);
+  if (asksForSeoAudit) return auditLiveDatabaseSeo(employee.id);
+  if (asksForLeadAudit) return auditLiveLeadIntelligence(employee.id);
+  if (asksForCompanyOverview) return getLiveCompanyOverviewMetrics(employee.id);
 
   return null;
 }
