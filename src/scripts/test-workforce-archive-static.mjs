@@ -23,6 +23,7 @@ checks.push(['worker uses durable database lease', worker.includes('withWorkerLe
 checks.push(['latency and SEO tasks use stable issue fingerprints', worker.includes('hasRecentCompanyTaskFingerprint') && worker.includes('issueFingerprint') && db.includes('execution_payload->>\'issueFingerprint\'' )]);
 checks.push(['SEO audit exposes exact missing-meta slugs', read('../lib/company/tools.ts').includes('missingMetaSlugs')]);
 checks.push(['task deliverables cannot claim unverified execution', companyGemini.includes("executionStatus: 'draft_only'") && companyGemini.includes('No live tools or external evidence were available') && companyOrchestrator.includes('evidenceCollected: false')]);
+checks.push(['company task AI uses authenticated Python backend when configured', companyGemini.includes('callAiBackend') && companyGemini.includes('/api/v1/company/tasks/generate') && pythonCompanyApi.includes('@router.post("/tasks/generate")')]);
 checks.push(['lease has expiry heartbeat', outreachDb.includes('company_worker_leases') && outreachDb.includes('heartbeat')]);
 checks.push(['worker no longer creates fixed random agendas', !worker.includes('const AGENDAS')]);
 checks.push(['discussion reads do not create records implicitly', !db.includes('initialize the primary unified discussion')]);
