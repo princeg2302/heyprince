@@ -6,6 +6,10 @@ on:
   push:
     branches: [fix/automation-security-reliability, fix/ai-workforce-archive-scheduler]
 
+concurrency:
+  group: verify-fixes-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
