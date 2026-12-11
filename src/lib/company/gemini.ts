@@ -509,7 +509,7 @@ function generateFallbackTaskDeliverable(
   acceptanceCriteria: string[]
 ): TaskExecutionDeliverable {
   const criteria = acceptanceCriteria.length
-    ? acceptanceCriteria.map((criterion) => `- [ ] ${criterion}`).join('\\n')
+    ? acceptanceCriteria.map((criterion) => `- [ ] ${criterion}`).join('\n')
     : '- [ ] Define and confirm acceptance criteria with the CEO.';
 
   return {
@@ -517,14 +517,14 @@ function generateFallbackTaskDeliverable(
       `A draft execution plan for "${taskTitle}" was prepared for ${agent.name}. No live tools or external evidence were available, so the task has not been executed or verified.`
     ),
     details: sanitizeEmDashes(
-      `## Draft Work Plan: ${taskTitle}\\n\\n` +
-      `**Owner:** ${agent.name} (${agent.display_title})\\n\\n` +
-      `**Task instructions:** ${taskDescription}\\n\\n` +
-      `## Acceptance checklist\\n${criteria}\\n\\n` +
-      `## Evidence required before approval\\n` +
-      `- Attach outputs from the relevant live tools, repository changes, tests, or source records.\\n` +
-      `- Record what changed, where it changed, and how the result was verified.\\n` +
-      `- Keep production deployment, external outreach, and financial actions behind the CEO approval gate.\\n\\n` +
+      `## Draft Work Plan: ${taskTitle}\n\n` +
+      `**Owner:** ${agent.name} (${agent.display_title})\n\n` +
+      `**Task instructions:** ${taskDescription}\n\n` +
+      `## Acceptance checklist\n${criteria}\n\n` +
+      `## Evidence required before approval\n` +
+      `- Attach outputs from the relevant live tools, repository changes, tests, or source records.\n` +
+      `- Record what changed, where it changed, and how the result was verified.\n` +
+      `- Keep production deployment, external outreach, and financial actions behind the CEO approval gate.\n\n` +
       `**Execution status:** Draft only. No production or external action was performed.`
     ),
     keyFindings: [
