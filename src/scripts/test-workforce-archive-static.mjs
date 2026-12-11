@@ -18,6 +18,8 @@ const pythonDiscussions = read('../../heyprince-ai-backend/app/company/discussio
 const productivityReporter = read('../lib/company/productivity-reporter.ts');
 
 checks.push(['worker uses durable database lease', worker.includes('withWorkerLease')]);
+checks.push(['latency and SEO tasks use stable issue fingerprints', worker.includes('hasRecentCompanyTaskFingerprint') && worker.includes('issueFingerprint') && db.includes('execution_payload->>\'issueFingerprint\'' )]);
+checks.push(['SEO audit exposes exact missing-meta slugs', read('../lib/company/tools.ts').includes('missingMetaSlugs')]);
 checks.push(['lease has expiry heartbeat', outreachDb.includes('company_worker_leases') && outreachDb.includes('heartbeat')]);
 checks.push(['worker no longer creates fixed random agendas', !worker.includes('const AGENDAS')]);
 checks.push(['discussion reads do not create records implicitly', !db.includes('initialize the primary unified discussion')]);
