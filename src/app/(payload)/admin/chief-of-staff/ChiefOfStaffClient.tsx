@@ -38,6 +38,7 @@ import { ConfirmModal } from '@/components/admin/ConfirmModal';
 import { useToast } from '@/components/admin/Toast';
 import { MobileDraftApprovalModal } from '@/components/admin/MobileDraftApprovalModal';
 import { EmployeePrivateDeskModal } from '@/components/admin/EmployeePrivateDeskModal';
+import CompanyOfficeClient from '../company/CompanyOfficeClient';
 import { MessageSquare } from 'lucide-react';
 import {
   ChiefAgent,
@@ -582,7 +583,28 @@ export default function ChiefOfStaffClient() {
         </button>
 
         <button
-          onClick={() => setActiveTab('approvals')}
+          onClick={() => setActiveTab('workspace')}
+          className={`hpa-tab-btn ${activeTab === 'workspace' ? 'active' : ''}`}
+          style={{
+            background: 'transparent',
+            border: 'none',
+            borderBottom: activeTab === 'workspace' ? '2px solid #ff4757' : '2px solid transparent',
+            color: activeTab === 'workspace' ? '#ffffff' : 'var(--hpa-text-dim)',
+            padding: '10px 16px',
+            fontSize: '0.9rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          <Layers size={16} />
+          <span>Company Workspace</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('approvals')
           className={`hpa-tab-btn ${activeTab === 'approvals' ? 'active' : ''}`}
           style={{
             background: 'transparent',
@@ -686,6 +708,16 @@ export default function ChiefOfStaffClient() {
           <span>Activity Audit Trail</span>
         </button>
       </div>
+
+      {/* Unified company workspace: meetings, workforce, task matrix, proposals and memory */}
+      {activeTab === 'workspace' && (
+        <div className="hpa-card" style={{ padding: '18px' }}>
+          <div style={{ marginBottom: '14px', color: 'var(--hpa-text-dim)', fontSize: '0.82rem' }}>
+            Shared workforce workspace. Meetings, employee identities, tasks, CEO proposals and company memory are managed here.
+          </div>
+          <CompanyOfficeClient />
+        </div>
+      )}
 
       {/* TAB 1: AGENTS & CONTROLS */}
       {activeTab === 'agents' && (
