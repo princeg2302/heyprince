@@ -16,13 +16,17 @@ const RECORD_TYPES: ArchivedHistoryItem['record_type'][] = [
   'activity_log',
 ];
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const admin = await getCurrentAdmin();
   if (!admin) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
 
   try {
-    const items = await getArchivedCompanyHistory(200);
-    return NextResponse.json({ success: true, items });
+    const params = new URL(request.url).searchParams;
+    const limit = Math.max(1, Math.min(200, Number(params.get('limit')) || 100));
+    const offset = Math.max(0, Number(params.get('offset')) || 0);
+    const rows = await getArchivedCompanyHistory(limit + 1, offset);
+    const hasMore = rows.length > limit;
+    return NextResponse.json({ success: true, items: rows.slice(0, limit), hasMore, nextOffset: offset + Math.min(rows.length, limit) });
   } catch (error: any) {
     console.error('[Company Archive] List failed:', error);
     return NextResponse.json({ success: false, error: error?.message || 'Failed to load archive.' }, { status: 500 });
