@@ -450,8 +450,14 @@ export async function executeDailyNewsAutomation(params?: {
       });
     }
 
-    // 5.5 Stage 2.5: Generate 3 Visual Assets (1 Cover + 2 Section Illustrations) & Catalog in Media Vault
-    let coverImageUrl = '';
+    // Python is authoritative for the article cover. Never replace it with a
+    // TypeScript-generated placeholder or silently fall back when it is absent.
+    let coverImageUrl = String((generated as any).coverImage || '');
+    if (!/^https?:\\/\\//i.test(coverImageUrl) || coverImageUrl === '/assets/blog/photo1.webp') {
+      throw new Error('Python Daily News response did not include a verified generated cover image.');
+    }
+
+    // Section illustrations are supplementary; they cannot replace the Python cover.
     let generatedSectionImages: any[] = [];
     try {
       const blogImages = await generateDailyBlogImages(
@@ -459,26 +465,9 @@ export async function executeDailyNewsAutomation(params?: {
         generated.categoryName,
         generated.sections
       );
-      if (blogImages?.coverImage?.url) {
-        coverImageUrl = blogImages.coverImage.url;
-      }
       generatedSectionImages = blogImages?.sectionImages || [];
     } catch (imgErr) {
-      console.warn('[orchestrator] Blog image generation warning:', imgErr);
-    }
-
-    // Zero-Duplicate Guarantee: If coverImageUrl is empty or placeholder, generate dynamic editorial SVG
-    if (!coverImageUrl || coverImageUrl === '/assets/blog/photo1.webp') {
-      try {
-        const fallbackCard = await generateDynamicEditorialImageFallback(
-          generated.title,
-          generated.categoryName,
-          'cover'
-        );
-        coverImageUrl = fallbackCard.url;
-      } catch (fbErr) {
-        console.warn('[orchestrator] Fallback editorial card generation notice:', fbErr);
-      }
+      console.warn('[orchestrator] Section illustration warning:', imgErr);
     }
 
     // Format section paragraphs to include section illustrations
