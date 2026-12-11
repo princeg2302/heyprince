@@ -241,8 +241,8 @@ async function runAutonomousCompanyCycleUnlocked(): Promise<AutonomousCycleRepor
 
 
 /**
- * Durable cross-instance lock. PostgreSQL advisory locks prevent overlapping
- * cron/manual invocations across separate Vercel serverless instances.
+ * Durable cross-instance lease prevents overlapping cron/manual invocations
+ * across separate Vercel serverless instances.
  */
 export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport> {
   const locked = await withWorkerLease(724202611, runAutonomousCompanyCycleUnlocked);
