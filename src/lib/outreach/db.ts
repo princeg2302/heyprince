@@ -878,10 +878,23 @@ export async function withWorkerLease<T>(
 
   if (acquired.rowCount !== 1) return { acquired: false };
 
+  // Keep the lease alive during long agent cycles. A crashed process stops
+  // heartbeating and the lease becomes reclaimable after its TTL.
+  const heartbeatMs = Math.max(15_000, Math.floor((leaseSeconds * 1000) / 3));
+  const heartbeat = setInterval(() => {
+    void db.query(
+      `UPDATE company_worker_leases
+       SET expires_at = NOW() + ($3::int * INTERVAL '1 second'), updated_at = NOW()
+       WHERE lock_name = $1 AND owner_token = $2::uuid;`,
+      [lockName, ownerToken, leaseSeconds]
+    ).catch((error) => console.error('[Company Worker Lease] Heartbeat failed:', error));
+  }, heartbeatMs);
+
   try {
     const result = await work();
     return { acquired: true, result };
   } finally {
+    clearInterval(heartbeat);
     await db.query(
       'DELETE FROM company_worker_leases WHERE lock_name = $1 AND owner_token = $2::uuid;',
       [lockName, ownerToken]
