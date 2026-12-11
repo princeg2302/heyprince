@@ -513,6 +513,8 @@ export async function processCompanyTask(taskId: string): Promise<{
     details: deliverable.details,
     keyFindings: deliverable.keyFindings,
     metrics: deliverable.metrics || {},
+    executionStatus: deliverable.executionStatus,
+    evidenceCollected: false,
     deliverables: task.acceptance_criteria.map((crit, idx) => ({
       criterion: crit,
       verified: false,
