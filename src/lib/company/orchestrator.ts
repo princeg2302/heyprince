@@ -595,7 +595,7 @@ export async function processCompanyTask(taskId: string): Promise<{
 }
 
 // ============================================================================
-// 5. Send CEO Directive (Prince speaking into the room)
+// 5. Send CEO Directive through the single Mr Goyal front door
 // ============================================================================
 
 export async function sendCeoDirective(params: {
@@ -605,70 +605,47 @@ export async function sendCeoDirective(params: {
   success: boolean;
   ceoMessage: CompanyMessage;
   agentResponse?: CompanyMessage;
-  additionalResponses?: CompanyMessage[];
+  additionalResponses: CompanyMessage[];
 }> {
-  const allEmployees = await getAllEmployees();
-  const routing = classifyAndRouteCeoMessage(params.directive, allEmployees);
+  const directive = params.directive.trim();
+  if (!directive) throw new Error('CEO directive cannot be empty.');
 
+  const allEmployees = await getAllEmployees();
+  const routing = classifyAndRouteCeoMessage(directive, allEmployees);
   const ceoMessage = await insertCompanyMessage({
     discussionId: params.discussionId,
     senderId: 'prince_ceo',
     messageType: 'statement',
-    content: sanitizeEmDashes(params.directive.trim()),
+    content: sanitizeEmDashes(directive),
     tokensUsed: 10,
   });
 
-  // 1. Primary response (e.g. Alex Vance or targeted specialist)
+  // One conversational front door: Mr Goyal owns the response.
+  // Specialist selection is planning context, not a reason to emit several
+  // near-identical persona messages into the user's chat.
+  const executive = allEmployees.find((employee) => employee.id === MODERATOR_ID);
+  if (!executive) throw new Error('Mr Goyal employee record is missing.');
+
   const advance = await advanceDiscussionTurn(params.discussionId, {
-    forcedSpeakerId: routing.primaryResponderId,
-    ceoDirective: params.directive.trim(),
+    forcedSpeakerId: MODERATOR_ID,
+    ceoDirective: [
+      directive,
+      '',
+      'Internal routing context (use to delegate or choose relevant verified tools, do not expose as boilerplate):',
+      routing.strategicContext,
+      `Suggested specialist: ${routing.primaryResponderId}`,
+      `Suggested action: ${routing.suggestedAction || 'answer_directly'}`,
+    ].join('\n'),
   });
 
-  const additionalResponses: CompanyMessage[] = [];
-
-  // 2. Supporting specialist 1 immediately responds with domain perspective
-  if (routing.supportingParticipantIds.length > 0) {
-    const spec1 = routing.supportingParticipantIds[0];
-    if (spec1 !== routing.primaryResponderId) {
-      try {
-        const spec1Advance = await advanceDiscussionTurn(params.discussionId, {
-          forcedSpeakerId: spec1,
-          ceoDirective: params.directive.trim(),
-        });
-        if (spec1Advance.message) {
-          additionalResponses.push(spec1Advance.message);
-        }
-      } catch (err) {
-        console.warn('[Orchestrator] Supporting specialist 1 warning:', err);
-      }
-    }
-  }
-
-  // 3. Supporting specialist 2 chimes in with feedback or operational detail
-  if (routing.supportingParticipantIds.length > 1) {
-    const spec2 = routing.supportingParticipantIds[1];
-    if (
-      spec2 !== routing.primaryResponderId &&
-      !additionalResponses.some((r) => r.sender_id === spec2)
-    ) {
-      try {
-        const spec2Advance = await advanceDiscussionTurn(params.discussionId, {
-          forcedSpeakerId: spec2,
-          ceoDirective: params.directive.trim(),
-        });
-        if (spec2Advance.message) {
-          additionalResponses.push(spec2Advance.message);
-        }
-      } catch (err) {
-        console.warn('[Orchestrator] Supporting specialist 2 warning:', err);
-      }
-    }
+  if (!advance.success || !advance.message) {
+    throw new Error(advance.error || 'Mr Goyal could not complete the response.');
   }
 
   return {
     success: true,
     ceoMessage,
     agentResponse: advance.message,
-    additionalResponses,
+    additionalResponses: [],
   };
 }
