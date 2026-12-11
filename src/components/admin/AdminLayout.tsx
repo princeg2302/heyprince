@@ -25,7 +25,6 @@ import {
   Sparkles,
   Bot,
   CheckCircle2,
-  Building2,
   Video,
 } from 'lucide-react';
 
@@ -52,7 +51,6 @@ export function AdminLayout({ children, user }: AdminLayoutProps) {
 
   const navItems = [
     { label: 'Dashboard', href: '/admin/', icon: LayoutDashboard },
-    { label: 'AI Company', href: '/admin/company/', icon: Building2 },
     { label: 'AI Approvals', href: '/admin/approvals/', icon: CheckCircle2 },
     { label: 'AI Chief of Staff', href: '/admin/chief-of-staff/', icon: Bot },
     { label: 'Lead Intelligence', href: '/admin/outreach/', icon: Globe },

@@ -1,36 +1,26 @@
 import webpush from 'web-push';
 import { query } from '../outreach/db';
 
-const DEFAULT_VAPID_PUBLIC_KEY =
-  process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ||
-  process.env.VAPID_PUBLIC_KEY ||
-  'BBr4nqm4JW1Zv5DLe_R5NGnfip68mI8xQgb7gXiVm-eV6vVtAp3NiiSE-j_F553adRFQA3IRzw5FF221wwk9RzM';
-
-const DEFAULT_VAPID_PRIVATE_KEY =
-  process.env.VAPID_PRIVATE_KEY || '5FacYlKOk3A3c53OfCVVEhr7mWNgvnMDRnjhuWep1t0';
-
-const VAPID_SUBJECT =
-  process.env.VAPID_SUBJECT || 'mailto:heyprince.connect@gmail.com';
+// VAPID keys must be generated for this application and configured in the
+// deployment environment. Never ship a private-key fallback in source control.
+const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY;
+const VAPID_PRIVATE_KEY = process.env.VAPID_PRIVATE_KEY;
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'mailto:contact@heyprince.in';
 
 let vapidConfigured = false;
 
 export function getVapidPublicKey(): string {
-  return DEFAULT_VAPID_PUBLIC_KEY;
+  if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {
+    throw new Error('Web Push is not configured. Set NEXT_PUBLIC_VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in the production environment.');
+  }
+  return VAPID_PUBLIC_KEY;
 }
 
-export function initVapid() {
-  if (!vapidConfigured) {
-    try {
-      webpush.setVapidDetails(
-        VAPID_SUBJECT,
-        DEFAULT_VAPID_PUBLIC_KEY,
-        DEFAULT_VAPID_PRIVATE_KEY
-      );
-      vapidConfigured = true;
-    } catch (err) {
-      console.error('[WebPush] Error setting VAPID details:', err);
-    }
-  }
+export function initVapid(): void {
+  if (vapidConfigured) return;
+  const publicKey = getVapidPublicKey();
+  webpush.setVapidDetails(VAPID_SUBJECT, publicKey, VAPID_PRIVATE_KEY!);
+  vapidConfigured = true;
 }
 
 export async function ensurePushSubscriptionsTable(): Promise<void> {
@@ -54,26 +44,21 @@ export async function savePushSubscription(params: {
   adminEmail?: string;
   userAgent?: string;
 }): Promise<boolean> {
+  if (!params.endpoint || !params.keys?.p256dh || !params.keys?.auth) {
+    throw new Error('Push subscription is missing endpoint or encryption keys.');
+  }
   await ensurePushSubscriptionsTable();
-
   await query(
     `INSERT INTO admin_push_subscriptions (endpoint, p256dh, auth, admin_email, user_agent, updated_at)
      VALUES ($1, $2, $3, $4, $5, NOW())
-     ON CONFLICT (endpoint) DO UPDATE 
+     ON CONFLICT (endpoint) DO UPDATE
      SET p256dh = EXCLUDED.p256dh,
          auth = EXCLUDED.auth,
          admin_email = COALESCE(EXCLUDED.admin_email, admin_push_subscriptions.admin_email),
          user_agent = COALESCE(EXCLUDED.user_agent, admin_push_subscriptions.user_agent),
          updated_at = NOW();`,
-    [
-      params.endpoint,
-      params.keys.p256dh,
-      params.keys.auth,
-      params.adminEmail || null,
-      params.userAgent || null,
-    ]
+    [params.endpoint, params.keys.p256dh, params.keys.auth, params.adminEmail || null, params.userAgent || null]
   );
-
   return true;
 }
 
@@ -91,11 +76,9 @@ export async function sendPushToAllAdmins(payload: {
 }): Promise<{ sent: number; failed: number; total: number }> {
   initVapid();
   await ensurePushSubscriptionsTable();
-
   const subscriptions = await query<any>(
     `SELECT endpoint, p256dh, auth FROM admin_push_subscriptions;`
   );
-
   if (!subscriptions || subscriptions.length === 0) {
     return { sent: 0, failed: 0, total: 0 };
   }
@@ -109,33 +92,21 @@ export async function sendPushToAllAdmins(payload: {
 
   let sent = 0;
   let failed = 0;
-
   for (const sub of subscriptions) {
-    const pushSubscription = {
-      endpoint: sub.endpoint,
-      keys: {
-        p256dh: sub.p256dh,
-        auth: sub.auth,
-      },
-    };
-
     try {
-      await webpush.sendNotification(pushSubscription, notificationPayload, {
-        TTL: 24 * 60 * 60, // 24 hours
-        urgency: 'high',
-      });
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+        notificationPayload,
+        { TTL: 24 * 60 * 60, urgency: 'high' }
+      );
       sent++;
     } catch (err: any) {
       failed++;
-      console.warn(`[WebPush] Push failed for ${sub.endpoint.slice(0, 30)}...:`, err?.statusCode || err?.message);
-
-      // Clean up expired or unsubscribed devices (HTTP 410 or 404)
+      console.warn('[WebPush] Delivery failed:', err?.statusCode || err?.message);
       if (err?.statusCode === 410 || err?.statusCode === 404) {
         await deletePushSubscription(sub.endpoint);
       }
     }
   }
-
   return { sent, failed, total: subscriptions.length };
 }
-
