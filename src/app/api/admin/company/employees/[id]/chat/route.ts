@@ -86,10 +86,9 @@ export async function POST(
     } catch {}
 
     // 2. Execute relevant tool if directive asks for audits or telemetry
-    let toolResult = null;
-    try {
-      toolResult = await executeRelevantAgentTool(employee, cleanInput);
-    } catch {}
+    // Surface execution failures instead of hiding them and generating an
+    // answer that could imply an audit ran successfully.
+    const toolResult = await executeRelevantAgentTool(employee, cleanInput);
 
     // 3. Fetch personal memories
     const memories = await getRelevantCompanyMemories({
