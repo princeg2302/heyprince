@@ -2,6 +2,7 @@ import {
   getAllEmployees,
   createCompanyTask,
   getCompanyTasks,
+  hasRecentCompanyTaskFingerprint,
   updateEmployeeStatus,
   getLatestDiscussionForRoom,
 } from './db';
@@ -65,28 +66,38 @@ async function runAutonomousCompanyCycleUnlocked(): Promise<AutonomousCycleRepor
   const slowCount = latencyAudit.data.slowOrFailingCount || 0;
 
   if (slowCount > 0) {
-    const existingTasks = await getCompanyTasks({ assignedTo: 'david_chen' });
-    const hasActiveTask = existingTasks.some((t) => t.status === 'in_progress' || t.status === 'pending');
+    const affectedRoutes = (latencyAudit.data.allRoutes || [])
+      .filter((route: any) => route.responseTimeMs > 1500 || !route.ok)
+      .map((route: any) => ({
+        route: String(route.route),
+        status: Number(route.status || 0),
+        state: route.ok ? 'slow' : 'failed',
+      }))
+      .sort((a: any, b: any) => a.route.localeCompare(b.route));
+    const issueFingerprint = `latency:${JSON.stringify(affectedRoutes.length ? affectedRoutes : { slowCount })}`;
+    const fallbackTitle = `Remediate Latency Baseline: ${slowCount} flagged routes`;
+    const alreadyTracked = await hasRecentCompanyTaskFingerprint(issueFingerprint, fallbackTitle, 7);
 
-    if (!hasActiveTask) {
+    if (!alreadyTracked) {
       const task = await createCompanyTask({
         assignedTo: 'david_chen',
         assignedBy: 'alex_vance',
         reviewerId: 'alex_vance',
-        title: `Remediate Latency Baseline: ${slowCount} flagged routes`,
+        title: fallbackTitle,
         description: `Autonomous probe detected ${slowCount} routes with latency > 1500ms. Analyze server queries and tune caching headers.`,
         acceptanceCriteria: [
           'Verify TTFB on all core routes stays under 500ms',
           'Ensure zero HTTP 4xx/5xx responses',
         ],
         priority: 'high',
+        executionPayload: { issueFingerprint, affectedRoutes },
       });
 
       actionsTaken.push({
         type: 'task_created',
         title: task.title,
         department: 'Infrastructure',
-        details: { taskId: task.id, slowCount },
+        details: { taskId: task.id, slowCount, issueFingerprint },
       });
     }
   }
@@ -96,28 +107,31 @@ async function runAutonomousCompanyCycleUnlocked(): Promise<AutonomousCycleRepor
   const missingMeta = seoAudit.data.missingMetaDescriptionCount || 0;
 
   if (missingMeta > 0) {
-    const elenaTasks = await getCompanyTasks({ assignedTo: 'elena_rostova' });
-    const hasActiveSeoTask = elenaTasks.some((t) => t.status === 'in_progress' || t.status === 'pending');
+    const missingMetaSlugs = (seoAudit.data.missingMetaSlugs || []).map(String).sort();
+    const issueFingerprint = `seo-meta:${JSON.stringify(missingMetaSlugs.length ? missingMetaSlugs : { missingMeta })}`;
+    const fallbackTitle = `SEO Metadata Optimization: ${missingMeta} articles needing descriptions`;
+    const alreadyTracked = await hasRecentCompanyTaskFingerprint(issueFingerprint, fallbackTitle, 7);
 
-    if (!hasActiveSeoTask) {
+    if (!alreadyTracked) {
       const task = await createCompanyTask({
         assignedTo: 'elena_rostova',
         assignedBy: 'alex_vance',
         reviewerId: 'marcus_sterling',
-        title: `SEO Metadata Optimization: ${missingMeta} articles needing descriptions`,
+        title: fallbackTitle,
         description: `Automated audit identified ${missingMeta} published posts lacking dedicated meta descriptions. Author high-CTR meta snippets.`,
         acceptanceCriteria: [
           'Draft compelling 130-155 character meta descriptions for flagged posts',
           'Validate keyword density without keyword stuffing',
         ],
         priority: 'medium',
+        executionPayload: { issueFingerprint, missingMetaSlugs },
       });
 
       actionsTaken.push({
         type: 'task_created',
         title: task.title,
         department: 'Growth',
-        details: { taskId: task.id, missingMeta },
+        details: { taskId: task.id, missingMeta, issueFingerprint },
       });
     }
   }
