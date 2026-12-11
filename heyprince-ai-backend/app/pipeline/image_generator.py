@@ -1,167 +1,174 @@
-import urllib.parse
 import hashlib
-import httpx
 import logging
-from typing import Dict, Any, Optional, List
-from app.core.r2 import is_r2_configured, upload_file, generate_object_key
+import urllib.parse
+from typing import Any, Dict, List, Optional
+
+import httpx
+
 from app.core.database import db
+from app.core.r2 import generate_object_key, is_r2_configured, upload_file
 
 logger = logging.getLogger(__name__)
+
+
+def _article_context(sections: Optional[List[Dict[str, Any]]]) -> str:
+    """Build a bounded visual brief from the actual article body, not only its title."""
+    parts: List[str] = []
+    for section in (sections or [])[:12]:
+        if not isinstance(section, dict):
+            continue
+        heading = str(section.get("heading") or "").strip()
+        paragraphs = section.get("paragraphs") or []
+        bullets = section.get("bulletPoints") or section.get("bullet_points") or []
+        if heading:
+            parts.append(heading)
+        parts.extend(str(p).strip() for p in paragraphs[:3] if str(p).strip())
+        parts.extend(str(b).strip() for b in bullets[:3] if str(b).strip())
+    return " ".join(parts)[:6000]
+
 
 def understand_article_for_visual(
     title: str,
     category: str,
     excerpt: Optional[str] = None,
-    sections: Optional[List[Dict[str, Any]]] = None
+    sections: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, str]:
-    """
-    Analyzes the technical article to extract architectural concepts, target audience,
-    and a specific informative visual composition. Strictly avoids AI clichés like glowing brains,
-    random robots, and meaningless floating circuit boards.
-    """
     clean_title = title.replace('"', "").replace("'", "")
-    cat_lower = (category or "").lower()
-    full_text = f"{title} {category} {excerpt or ''}".lower()
+    article_context = _article_context(sections)
+    full_text = f"{title} {category} {excerpt or ''} {article_context}".lower()
 
-    if "agent" in full_text or "orchestrat" in full_text or "autonomous" in full_text:
+    if any(term in full_text for term in ("agent", "orchestrat", "autonomous")):
         subject = "Intelligent Multi-Agent System Workflow"
-        composition = (
-            "clean architectural diagram showing multi-agent task execution hierarchy, "
-            "central executive coordinator node connected to specialized worker nodes, "
-            "precise data bus conduits, obsidian dark slate background, crisp vector styling"
-        )
-    elif "cyber" in full_text or "security" in full_text or "auth" in full_text or "vulnerabilit" in full_text:
+        composition = "precise multi-agent execution architecture, coordinator connected to specialized worker nodes, evidence and approval stages"
+    elif any(term in full_text for term in ("cyber", "security", "auth", "vulnerabilit")):
         subject = "Zero-Trust Security Perimeter & Token Verification"
-        composition = (
-            "modern cybersecurity architecture visualization, cryptographic verification flow, "
-            "isolated trust boundary zones, dark titanium aesthetic with subtle emerald security indicators"
-        )
-    elif "cloud" in full_text or "infra" in full_text or "kubernetes" in full_text or "database" in full_text:
+        composition = "cryptographic verification flow, isolated trust boundaries, secure service communication"
+    elif any(term in full_text for term in ("cloud", "infra", "kubernetes", "database")):
         subject = "High-Availability Distributed Cloud Architecture"
-        composition = (
-            "enterprise distributed cloud systems diagram, edge caching layers connected to global origin clusters, "
-            "sub-second packet flow paths, clean engineering schematic styling, deep navy background"
-        )
-    elif "next" in full_text or "react" in full_text or "web" in full_text or "frontend" in full_text:
+        composition = "distributed cloud systems, edge caching, origin clusters, data flow and resilience boundaries"
+    elif any(term in full_text for term in ("next", "react", "web", "frontend")):
         subject = "Modern Web Application Architecture"
-        composition = (
-            "modular web architecture diagram, server components boundary, incremental static regeneration pipeline, "
-            "clean isometric data visualization, modern developer dashboard aesthetic"
-        )
-    elif "startup" in full_text or "business" in full_text or "roi" in full_text:
-        subject = "Enterprise Technology ROI & System Telemetry"
-        composition = (
-            "professional technology decision matrix, clean data visualization dashboard, "
-            "performance telemetry charts, minimalist editorial business design, high contrast"
-        )
+        composition = "modular web application architecture, server and client boundaries, rendering and data pipeline"
+    elif any(term in full_text for term in ("startup", "business", "roi")):
+        subject = "Enterprise Technology Decision Framework"
+        composition = "clear technology decision matrix and business systems visualization"
     else:
-        subject = f"Engineering Analysis of {clean_title[:60]}"
-        composition = (
-            "informative technical systems visualization, clean component layout, "
-            "precise technical diagram style, minimal dark obsidian glassmorphism aesthetic"
-        )
+        subject = f"Article-specific engineering analysis: {clean_title[:60]}"
+        composition = "informative technical systems visualization grounded in the article's concrete concepts"
 
     return {
         "subject": subject,
         "composition": composition,
         "clean_title": clean_title,
-        "category": category or "Technology"
+        "category": category or "Technology",
+        "article_context": article_context,
     }
+
 
 def build_dynamic_visual_prompt(
     title: str,
     category: str,
     role: str = "cover",
     heading: Optional[str] = None,
-    excerpt: Optional[str] = None
+    excerpt: Optional[str] = None,
+    sections: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
-    """
-    Constructs an article-aware, informative visual prompt completely free of watermarks and clichés.
-    """
-    visual_spec = understand_article_for_visual(title, category, excerpt)
-
+    spec = understand_article_for_visual(title, category, excerpt, sections)
     if role == "cover":
-        prompt = (
-            f"Editorial technical illustration for '{visual_spec['clean_title']}'. "
-            f"Subject: {visual_spec['subject']}. Composition: {visual_spec['composition']}. "
-            f"Style: clean professional editorial design, vector precision, no text, no watermarks, "
-            f"no low quality, no generic robot, no glowing brain, 8k resolution, cinematic 16:9 ratio."
+        return (
+            f"Create an editorial technical illustration for '{spec['clean_title']}'. "
+            f"Core subject: {spec['subject']}. Composition: {spec['composition']}. "
+            f"Ground the visual in these article details: {spec['article_context'][:3500]}. "
+            "Show the actual systems, components, relationships, and trade-offs described. "
+            "Do not use generic stock imagery, robots, glowing brains, unrelated circuit boards, "
+            "decorative dashboards, text, labels, logos, or watermarks. "
+            "Professional publication-quality technical editorial art, crisp visual hierarchy, 16:9."
         )
-    else:
-        sec_name = heading or title
-        prompt = (
-            f"Technical architecture diagram close-up for '{sec_name}'. "
-            f"Subject: detailed system flow and production telemetry for {visual_spec['category']}. "
-            f"Style: crisp vector lines, dark obsidian theme, high clarity, no text, no watermarks, professional engineering publication."
-        )
-    return prompt
+    return (
+        f"Technical diagram for '{heading or title}'. Article subject: {spec['article_context'][:2500]}. "
+        "Show only the specific architecture or process described, with precise relationships, "
+        "clean vector styling, no generic stock elements, no text, no watermark."
+    )
+
 
 async def generate_cover_image(
     title: str,
     category: str,
     excerpt: Optional[str] = None,
-    article_id: Optional[str] = None
+    article_id: Optional[str] = None,
+    sections: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
-    """
-    Generates a unique, article-matched visual using Pollinations AI or R2 storage,
-    checks image reachability, and catalogues the asset into the registry.
-    """
+    """Generate a section-aware cover, hash the returned bytes, and reject duplicate assets."""
     clean_title = title.replace('"', "").replace("'", "")
     clean_cat = category or "Software Engineering"
-    prompt = build_dynamic_visual_prompt(title, category, role="cover", excerpt=excerpt)
+    prompt = build_dynamic_visual_prompt(
+        title, clean_cat, role="cover", excerpt=excerpt, sections=sections
+    )
     encoded_prompt = urllib.parse.quote(prompt)
-    image_url = f"https://image.pollinations.ai/prompt/{encoded_prompt}?nologo=true&width=1200&height=675"
-
+    image_url = (
+        f"https://image.pollinations.ai/prompt/{encoded_prompt}"
+        "?nologo=true&width=1200&height=675"
+    )
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+        "User-Agent": "HeyPrince-EditorialImage/1.0",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
     }
 
-    final_url = image_url
-    content_hash = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+    async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
+        response = await client.get(image_url, headers=headers)
+    if response.status_code != 200:
+        raise RuntimeError(f"Image provider returned HTTP {response.status_code}")
+    content_type = response.headers.get("content-type", "").split(";")[0].lower()
+    if not content_type.startswith("image/") or len(response.content) < 5000:
+        raise RuntimeError("Image provider returned invalid or undersized image bytes")
 
-    # 1. Primary: If Cloudflare R2 is configured, fetch bytes and store durably in R2
+    content_hash = hashlib.sha256(response.content).hexdigest()
+    # Fail closed if registry access fails: byte-level uniqueness cannot be guaranteed.
+    existing = await db.query(
+        "SELECT id FROM image_assets_registry WHERE content_hash = $1 LIMIT 1",
+        content_hash,
+    )
+    if existing:
+        raise RuntimeError("Generated image duplicates an existing asset (SHA-256 byte match)")
+
+    final_url = str(response.url)
     if is_r2_configured():
-        try:
-            async with httpx.AsyncClient(timeout=25.0) as client:
-                res = await client.get(image_url, headers=headers)
-                if res.status_code == 200 and len(res.content) > 5000:
-                    content_hash = hashlib.sha256(res.content).hexdigest()
-                    r2_key = generate_object_key("blogs", "cover.jpg")
-                    upload_res = upload_file(
-                        key=r2_key,
-                        body=res.content,
-                        content_type="image/jpeg",
-                        visibility="public",
-                        metadata={"title": clean_title[:80], "category": clean_cat, "content_hash": content_hash}
-                    )
-                    if upload_res.get("success") and upload_res.get("url"):
-                        final_url = upload_res["url"]
-                        logger.info(f"[ImageGenerator] Successfully stored cover image in R2: {final_url}")
-        except Exception as r2_err:
-            logger.warning(f"[ImageGenerator] R2 upload exception: {r2_err}. Continuing with verified URL.")
-
-    # 2. Record asset in image_assets_registry
-    try:
-        await db.execute(
-            """
-            INSERT INTO image_assets_registry (
-                asset_url, content_hash, prompt, provider, article_id, subject, visual_concepts, quality_status, quality_score, watermark_detected, created_at
-            ) VALUES ($1, $2, $3, 'pollinations_flux', $4, $5, $6, 'approved', 0.95, FALSE, NOW());
-            """,
-            final_url,
-            content_hash,
-            prompt[:500],
-            article_id,
-            clean_title[:100],
-            [clean_cat, "technical_architecture"]
+        key = generate_object_key("blogs", "cover.jpg")
+        upload_result = upload_file(
+            key=key,
+            body=response.content,
+            content_type=content_type,
+            visibility="public",
+            metadata={
+                "title": clean_title[:80],
+                "category": clean_cat,
+                "content_hash": content_hash,
+            },
         )
-    except Exception as reg_err:
-        logger.warning(f"[ImageGenerator] Asset registry record notice: {reg_err}")
+        if not upload_result.get("success") or not upload_result.get("url"):
+            raise RuntimeError("Generated image could not be stored in configured R2 storage")
+        final_url = upload_result["url"]
+
+    await db.execute(
+        """
+        INSERT INTO image_assets_registry (
+            asset_url, content_hash, prompt, provider, article_id, subject,
+            visual_concepts, quality_status, quality_score, watermark_detected, created_at
+        ) VALUES ($1, $2, $3, 'pollinations_flux', $4, $5, $6, 'pending_review', NULL, FALSE, NOW())
+        """,
+        final_url,
+        content_hash,
+        prompt[:500],
+        article_id,
+        clean_title[:100],
+        [clean_cat, "article_section_grounded"],
+    )
 
     return {
         "url": final_url,
         "prompt": prompt,
         "content_hash": content_hash,
-        "subject": clean_title
+        "subject": clean_title,
+        "content_type": content_type,
+        "byte_length": len(response.content),
     }
