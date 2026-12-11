@@ -188,6 +188,7 @@ export async function getLiveCompanyOverviewMetrics(
     query<{ status: string; count: string }>(`
       SELECT status, COUNT(*) as count
       FROM company_tasks
+      WHERE archived_at IS NULL
       GROUP BY status;
     `),
     query<{ status: string; count: string }>(`
