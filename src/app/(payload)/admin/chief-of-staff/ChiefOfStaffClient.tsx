@@ -127,7 +127,7 @@ const AGENT_THEMES: Record<string, AgentTheme> = {
 export default function ChiefOfStaffClient() {
   const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'agents' | 'approvals' | 'health' | 'seo' | 'logs'>('agents');
+  const [activeTab, setActiveTab] = useState<'agents' | 'approvals' | 'health' | 'seo' | 'executions' | 'logs'>('agents');
 
   // Summary State
   const [data, setData] = useState<ChiefDashboardSummary | null>(null);
@@ -371,6 +371,7 @@ export default function ChiefOfStaffClient() {
   const health = data?.latestHealthAudit;
   const seoItems = data?.recentSeoRecommendations || [];
   const logs = data?.recentLogs || [];
+  const tasks = data?.recentTasks || [];
   const metrics = data?.metrics || {
     totalRuns: 0,
     successRate: 100,
@@ -641,6 +642,27 @@ export default function ChiefOfStaffClient() {
         >
           <TrendingUp size={16} />
           <span>SEO & Growth Opportunities ({seoItems.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('executions')}
+          className={`hpa-tab-btn ${activeTab === 'executions' ? 'active' : ''}`}
+          style={{
+            background: 'transparent',
+            border: 'none',
+            borderBottom: activeTab === 'executions' ? '2px solid #ff4757' : '2px solid transparent',
+            color: activeTab === 'executions' ? '#ffffff' : 'var(--hpa-text-dim)',
+            padding: '10px 16px',
+            fontSize: '0.9rem',
+            fontWeight: 600,
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+          }}
+        >
+          <Clock size={16} />
+          <span>Recent Executions ({tasks.length})</span>
         </button>
 
         <button
@@ -1631,6 +1653,84 @@ export default function ChiefOfStaffClient() {
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {/* TASK HISTORY: ACTUAL EXECUTION RESULTS */}
+      {activeTab === 'executions' && (
+        <div className="hpa-card" style={{ padding: '22px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '8px' }}>
+            <h3 style={{ fontSize: '1.1rem', fontWeight: 700, color: '#ffffff', margin: 0 }}>
+              Recent Agent Executions
+            </h3>
+            <button onClick={fetchStatus} disabled={loading} className="hpa-btn hpa-btn-secondary" style={{ fontSize: '0.78rem', padding: '6px 10px' }}>
+              <RefreshCw size={13} className={loading ? 'hpa-spin' : ''} />
+              <span>Refresh results</span>
+            </button>
+          </div>
+          <p style={{ color: 'var(--hpa-text-dim)', fontSize: '0.82rem', margin: '0 0 18px' }}>
+            Stored task outcomes, execution source, duration and error details. Older tasks may not have source metadata.
+          </p>
+          {tasks.length === 0 ? (
+            <div style={{ color: 'var(--hpa-text-dim)', padding: '24px 0' }}>
+              No agent task records found yet. Run an agent from the Agents tab and refresh this view.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {tasks.map((task) => {
+                const result = task.result || null;
+                const summary = result?.executiveSummary || result?.summary || result?.message;
+                const source = result?.executionSource ||
+                  (task.task_type === 'alex_vance_execution' ? 'typescript (Alex workforce cycle)' : 'not recorded (legacy task)');
+                const statusColor = task.status === 'completed' ? '#00ff88' :
+                  task.status === 'failed' ? '#ff4757' :
+                  task.status === 'running' ? '#60a5fa' : '#ffaa00';
+                return (
+                  <div key={task.id} style={{ padding: '16px', background: 'rgba(255,255,255,0.025)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '10px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
+                      <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                          <strong style={{ color: '#ffffff', textTransform: 'capitalize', fontSize: '0.9rem' }}>
+                            {task.agent_id.replace(/_/g, ' ')}
+                          </strong>
+                          <span className="hpa-pill" style={{ color: statusColor, border: `1px solid ${statusColor}55`, fontSize: '0.67rem' }}>
+                            {task.status.toUpperCase()}
+                          </span>
+                        </div>
+                        <div style={{ color: 'var(--hpa-text-dim)', fontSize: '0.77rem' }}>
+                          {task.task_type.replace(/_/g, ' ')} · {new Date(task.created_at).toLocaleString()}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <span className="hpa-pill" style={{ fontSize: '0.67rem' }}>Source: {source}</span>
+                        <span className="hpa-pill" style={{ fontSize: '0.67rem' }}>
+                          {task.duration_ms > 0 ? `${(task.duration_ms / 1000).toFixed(1)}s` : 'Duration unavailable'}
+                        </span>
+                      </div>
+                    </div>
+                    {summary && (
+                      <p style={{ color: '#e5e7eb', fontSize: '0.85rem', lineHeight: 1.55, margin: '12px 0 0' }}>
+                        {typeof summary === 'string' ? summary : JSON.stringify(summary)}
+                      </p>
+                    )}
+                    {task.error_details && (
+                      <div style={{ marginTop: '12px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(255,71,87,0.08)', color: '#ff8b96', fontSize: '0.82rem' }}>
+                        <strong>Execution error:</strong> {task.error_details}
+                      </div>
+                    )}
+                    <details style={{ marginTop: '12px' }}>
+                      <summary style={{ cursor: 'pointer', color: '#93c5fd', fontSize: '0.82rem', fontWeight: 600 }}>
+                        View full execution result
+                      </summary>
+                      <pre style={{ marginTop: '10px', padding: '12px', borderRadius: '8px', background: 'rgba(0,0,0,0.28)', color: '#d1d5db', fontSize: '0.75rem', lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: '420px', overflow: 'auto' }}>
+                        {result ? JSON.stringify(result, null, 2) : (task.error_details || 'No result payload was stored for this task.')}
+                      </pre>
+                    </details>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
