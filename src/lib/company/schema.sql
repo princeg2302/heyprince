@@ -285,6 +285,10 @@ CREATE TABLE IF NOT EXISTS company_worker_leases (
 CREATE INDEX IF NOT EXISTS idx_company_worker_leases_expires_at
   ON company_worker_leases(expires_at);
 
+ALTER TABLE company_worker_leases ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE company_worker_leases FROM anon, authenticated;
+GRANT ALL ON TABLE company_worker_leases TO service_role;
+
 CREATE INDEX IF NOT EXISTS idx_company_discussions_archived_at
   ON company_discussions(archived_at) WHERE archived_at IS NOT NULL;
 
