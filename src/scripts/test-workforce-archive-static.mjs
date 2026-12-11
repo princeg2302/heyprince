@@ -13,6 +13,9 @@ const archiveRoute = read('../app/api/admin/company/archive/route.ts');
 const archiveUi = read('../app/(payload)/admin/company/CompanyOfficeClient.tsx');
 const schema = read('../lib/company/schema.sql');
 const chiefOrchestrator = read('../lib/chief-of-staff/orchestrator.ts');
+const pythonCompanyApi = read('../../heyprince-ai-backend/app/api/v1/company.py');
+const pythonDiscussions = read('../../heyprince-ai-backend/app/company/discussions.py');
+const productivityReporter = read('../lib/company/productivity-reporter.ts');
 
 checks.push(['worker uses durable database lease', worker.includes('withWorkerLease')]);
 checks.push(['lease has expiry heartbeat', outreachDb.includes('company_worker_leases') && outreachDb.includes('heartbeat')]);
@@ -25,6 +28,9 @@ checks.push(['archive API checks admin session', archiveRoute.includes('getCurre
 checks.push(['archive UI supports restore and pagination', archiveUi.includes("activeTab === 'archive'") && archiveUi.includes('handleRestoreArchive') && archiveUi.includes('fetchArchive(false)')]);
 checks.push(['base schema defines worker lease table', schema.includes('CREATE TABLE IF NOT EXISTS company_worker_leases')]);
 checks.push(['Python backend failures do not silently fall back', chiefOrchestrator.includes('TypeScript fallback is disabled')]);
+checks.push(['Python overview hides archived discussions and tasks', pythonCompanyApi.includes("status = 'in_progress' AND archived_at IS NULL") && pythonCompanyApi.includes('archived_at IS NULL AND status IN')]);
+checks.push(['Python discussion engine cannot read archived records', pythonDiscussions.includes('m.archived_at IS NULL') && pythonDiscussions.includes('id = $1 AND archived_at IS NULL')]);
+checks.push(['daily reports exclude archived logs and tasks', productivityReporter.includes('archived_at IS NULL AND created_at::date') && productivityReporter.includes('archived_at IS NULL AND status IN')]);
 
 const failures = checks.filter(([, ok]) => !ok);
 for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'}: ${name}`);
