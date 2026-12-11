@@ -2,6 +2,7 @@ import { sanitizeEmDashes, NO_EM_DASH_INSTRUCTION } from '../ai-content-sanitize
 import { CompanyEmployee } from './types';
 import { ToolExecutionResult } from './tools';
 import { executeAICompletion } from '../ai/model-router';
+import { callAiBackend, isAiBackendEnabled } from '../ai-backend-client';
 
 export interface GenerateTurnParams {
   speaker: CompanyEmployee;
@@ -429,6 +430,47 @@ export async function generateTaskExecutionDeliverable(params: {
   acceptanceCriteria: string[];
 }): Promise<TaskExecutionDeliverable> {
   const { agent, taskTitle, taskDescription, acceptanceCriteria } = params;
+
+  // When the dedicated Python backend is configured, it is the authoritative
+  // executor. Do not silently fall back to TypeScript if that call fails.
+  if (isAiBackendEnabled()) {
+    const pythonResult = await callAiBackend<{
+      success: boolean;
+      deliverable?: {
+        summary?: string;
+        details?: string;
+        keyFindings?: string[];
+        metrics?: Record<string, any>;
+      };
+    }>('/api/v1/company/tasks/generate', {
+      agent: {
+        id: agent.id,
+        name: agent.name,
+        display_title: agent.display_title,
+        department: agent.department,
+        personality_archetype: agent.personality_archetype,
+        system_prompt_overlay: agent.system_prompt_overlay,
+      },
+      task_title: taskTitle,
+      task_description: taskDescription,
+      acceptance_criteria: acceptanceCriteria,
+    });
+
+    if (!pythonResult.success || !pythonResult.data?.deliverable) {
+      throw new Error(
+        `Python AI backend task generation failed for ${agent.id}: ${pythonResult.error || 'No deliverable returned.'}`
+      );
+    }
+
+    const draft = pythonResult.data.deliverable;
+    return {
+      summary: sanitizeEmDashes(draft.summary || `Draft work product prepared for "${taskTitle}". Execution remains pending.`),
+      details: sanitizeEmDashes(draft.details || ''),
+      keyFindings: (draft.keyFindings || []).map((finding: string) => sanitizeEmDashes(finding)),
+      metrics: { ...(draft.metrics || {}), executionStatus: 'draft_only', evidenceCollected: false },
+      executionStatus: 'draft_only',
+    };
+  }
 
   const systemInstruction = `You are ${agent.name}, ${agent.display_title} at HeyPrince (https://heyprince.in).
 DEPARTMENT: ${agent.department}
