@@ -169,8 +169,8 @@ export async function getLatestDiscussionForRoom(roomId: string): Promise<Compan
   const targetRoom = roomId || 'company_hq';
   const rows = await query<CompanyDiscussion>(
     `SELECT * FROM company_discussions
-     WHERE room_id = $1 AND archived_at IS NULL
-     ORDER BY created_at DESC LIMIT 1;`,
+     WHERE room_id = $1 AND status = 'in_progress' AND archived_at IS NULL
+     ORDER BY updated_at DESC LIMIT 1;`,
     [targetRoom]
   );
   // Reads must stay side-effect free. Discussions are created only by an
