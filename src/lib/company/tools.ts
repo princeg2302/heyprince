@@ -227,17 +227,17 @@ export async function executeRelevantAgentTool(
   const queryLower = (topicOrObjective || '').toLowerCase();
 
   const asksForWebsiteAudit =
-    /\\b(audit|check|inspect|test|monitor|diagnos(e|is))\\b/.test(queryLower) &&
-    /\\b(website|site|latency|speed|performance|cwv|uptime|availability|http|route)\\b/.test(queryLower);
+    /\b(audit|check|inspect|test|monitor|diagnos(e|is))\\b/.test(queryLower) &&
+    /\b(website|site|latency|speed|performance|cwv|uptime|availability|http|route)\\b/.test(queryLower);
   const asksForSeoAudit =
-    /\\b(audit|check|inspect|review|analy[sz]e)\\b/.test(queryLower) &&
-    /\\b(seo|keyword|search traffic|meta title|meta description|indexing)\\b/.test(queryLower);
+    /\b(audit|check|inspect|review|analy[sz]e)\\b/.test(queryLower) &&
+    /\b(seo|keyword|search traffic|meta title|meta description|indexing)\\b/.test(queryLower);
   const asksForLeadAudit =
-    /\\b(audit|check|inspect|analy[sz]e|report|show)\\b/.test(queryLower) &&
-    /\\b(leads?|clients?|pipeline|businesses|outreach|revenue)\\b/.test(queryLower);
+    /\b(audit|check|inspect|analy[sz]e|report|show)\\b/.test(queryLower) &&
+    /\b(leads?|clients?|pipeline|businesses|outreach|revenue)\\b/.test(queryLower);
   const asksForCompanyOverview =
-    /\\b(show|summari[sz]e|report|overview|status|metrics)\\b/.test(queryLower) &&
-    /\\b(company|business|services|published posts|operations|workforce)\\b/.test(queryLower);
+    /\b(show|summari[sz]e|report|overview|status|metrics)\\b/.test(queryLower) &&
+    /\b(company|business|services|published posts|operations|workforce)\\b/.test(queryLower);
 
   if (asksForWebsiteAudit) return auditLiveWebsiteLatency(employee.id);
   if (asksForSeoAudit) return auditLiveDatabaseSeo(employee.id);
