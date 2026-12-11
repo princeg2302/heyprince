@@ -15,8 +15,7 @@ export interface ModelPreference {
   temperature: number;
 }
 
-// Model configurations mapped according to user quota and capabilities
-// High-volume chat prioritizes 500 RPD models (Flash Lite) to prevent quota exhaustion
+// Model configurations mapped according to task capability. Conversational traffic prefers OpenAI.
 export const TASK_MODEL_PREFERENCES: Record<AITaskType, ModelPreference> = {
   high_reasoning: {
     geminiPreferred: ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-pro'],
@@ -33,7 +32,7 @@ export const TASK_MODEL_PREFERENCES: Record<AITaskType, ModelPreference> = {
     temperature: 0.3,
   },
   high_volume_chat: {
-    // Models with 500 Requests Per Day placed first to protect 20 RPD free tier limits
+    // OpenAI is attempted first for this profile; Gemini remains only as provider fallback.
     geminiPreferred: [
       'gemini-3.5-flash-lite',
       'gemini-3.1-flash-lite',
@@ -112,8 +111,7 @@ function extractJsonPayload(text: string): any {
 
 /**
  * Universal multi-provider, multi-key, task-based AI router.
- * Automatically chooses models by task requirements and shifts between
- * Gemini Key 1 -> Gemini Key 2 -> OpenAI Fallback seamlessly.
+ * Automatically chooses models by task requirements. OpenAI is attempted first; Gemini is a secondary provider fallback.
  */
 export async function executeAICompletion(
   params: AICompletionParams
@@ -135,60 +133,7 @@ export async function executeAICompletion(
   );
 
   // -------------------------------------------------------------------------
-  // 1. Try Gemini Keys (Primary, then Backup) across task-appropriate models
-  // -------------------------------------------------------------------------
-  for (const geminiEntry of geminiKeys) {
-    for (const model of allGeminiModels) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiEntry.key}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
-            systemInstruction: { parts: [{ text: effectiveSystem }] },
-            generationConfig: {
-              temperature,
-              maxOutputTokens: maxTokens,
-              ...(params.formatJson ? { responseMimeType: 'application/json' } : {}),
-            },
-          }),
-        });
-
-        clearTimeout(timeoutId);
-
-        if (!res.ok) {
-          // If status is 429 quota or 503 service unavailable, auto-shift to next model
-          continue;
-        }
-
-        const data = await res.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!rawText) continue;
-
-        const cleanText = sanitizeEmDashes(rawText.trim());
-        const jsonResult = params.formatJson ? extractJsonPayload(cleanText) : undefined;
-
-        return {
-          text: cleanText,
-          json: jsonResult,
-          provider: geminiEntry.label,
-          model,
-          durationMs: Date.now() - startTime,
-        };
-      } catch {
-        // Network timeout or fetch failure: try next model or key
-        continue;
-      }
-    }
-  }
-
-  // -------------------------------------------------------------------------
-  // 2. Fall back to OpenAI if Gemini keys hit quota or are unavailable
+  // 1. OpenAI is the primary conversational model. Gemini is never preferred for chat.
   // -------------------------------------------------------------------------
   if (openaiKey) {
     try {
@@ -241,6 +186,60 @@ export async function executeAICompletion(
       }
     } catch {
       // OpenAI failed
+    }
+  }
+
+
+  // -------------------------------------------------------------------------
+  // 2. Gemini is a compatibility fallback only; chat defaults to OpenAI
+  // -------------------------------------------------------------------------
+  for (const geminiEntry of geminiKeys) {
+    for (const model of allGeminiModels) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiEntry.key}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
+            systemInstruction: { parts: [{ text: effectiveSystem }] },
+            generationConfig: {
+              temperature,
+              maxOutputTokens: maxTokens,
+              ...(params.formatJson ? { responseMimeType: 'application/json' } : {}),
+            },
+          }),
+        });
+
+        clearTimeout(timeoutId);
+
+        if (!res.ok) {
+          // If status is 429 quota or 503 service unavailable, auto-shift to next model
+          continue;
+        }
+
+        const data = await res.json();
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawText) continue;
+
+        const cleanText = sanitizeEmDashes(rawText.trim());
+        const jsonResult = params.formatJson ? extractJsonPayload(cleanText) : undefined;
+
+        return {
+          text: cleanText,
+          json: jsonResult,
+          provider: geminiEntry.label,
+          model,
+          durationMs: Date.now() - startTime,
+        };
+      } catch {
+        // Network timeout or fetch failure: try next model or key
+        continue;
+      }
     }
   }
 
