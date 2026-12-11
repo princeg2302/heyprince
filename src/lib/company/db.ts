@@ -152,7 +152,7 @@ export async function getAllRooms(): Promise<CompanyRoom[]> {
   // Attach latest discussion for each room (active or concluded)
   for (const r of rooms) {
     const latest = await query<CompanyDiscussion>(
-      `SELECT * FROM company_discussions WHERE room_id = $1 ORDER BY created_at DESC LIMIT 1;`,
+      `SELECT * FROM company_discussions WHERE room_id = $1 AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1;`,
       [r.id]
     );
     r.active_discussion = latest[0] || null;
@@ -268,7 +268,7 @@ export async function getDiscussionById(id: string): Promise<CompanyDiscussion |
 
 export async function getActiveDiscussions(limit = 10): Promise<CompanyDiscussion[]> {
   return await query<CompanyDiscussion>(
-    `SELECT * FROM company_discussions WHERE status = 'in_progress' ORDER BY updated_at DESC LIMIT $1;`,
+    `SELECT * FROM company_discussions WHERE status = 'in_progress' AND archived_at IS NULL ORDER BY updated_at DESC LIMIT $1;`,
     [limit]
   );
 }
@@ -339,7 +339,7 @@ export async function getDiscussionMessages(discussionId: string): Promise<Compa
        COALESCE(e.avatar_url, '/assets/cropped-prince-profile.webp') as sender_avatar
      FROM company_messages m
      LEFT JOIN company_employees e ON m.sender_id = e.id
-     WHERE m.discussion_id = $1
+     WHERE m.discussion_id = $1 AND m.archived_at IS NULL
      ORDER BY m.created_at ASC;`,
     [discussionId]
   );
@@ -472,7 +472,7 @@ export async function getCompanyTasks(filters?: {
     FROM company_tasks t
     LEFT JOIN company_employees ae ON t.assigned_to = ae.id
     LEFT JOIN company_employees re ON t.reviewer_id = re.id
-    WHERE 1=1
+    WHERE t.archived_at IS NULL
   `;
   const params: any[] = [];
 
@@ -510,7 +510,7 @@ export async function getCompanyTaskById(id: string): Promise<CompanyTask | null
      FROM company_tasks t
      LEFT JOIN company_employees ae ON t.assigned_to = ae.id
      LEFT JOIN company_employees re ON t.reviewer_id = re.id
-     WHERE t.id = $1 LIMIT 1;`,
+     WHERE t.id = $1 AND t.archived_at IS NULL LIMIT 1;`,
     [id]
   );
   return rows[0] || null;
