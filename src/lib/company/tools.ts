@@ -132,6 +132,7 @@ export async function auditLiveDatabaseSeo(
       shortTitlesCount: shortTitles,
       longTitlesCount: longTitles,
       topSampleIssues: issues.slice(0, 5),
+      missingMetaSlugs: issues.filter((issue) => issue.issue === 'Missing meta description').map((issue) => issue.slug),
     },
     summary: `Live SEO audit of ${posts.length} published articles: ${missingMetaDesc} missing meta descriptions, ${shortTitles} short titles (<35 chars), ${longTitles} titles exceeding SERP width (>65 chars).`,
   };
