@@ -109,13 +109,13 @@ ${
     : `Respond in your professional role as ${speakerName}. Address Prince or the previous speaker, reference factual capabilities or verified tools, and advance the objective.`
 }`;
 
-  // Execute through Universal Model Router using high_volume_chat profile (500 RPD models first)
+  // Execute through Universal Model Router using the full high_volume_chat response budget
   const completion = await executeAICompletion({
     taskType: 'high_volume_chat',
     systemInstruction,
     userPrompt,
     formatJson: true,
-    maxTokensOverride: 500,
+    maxTokensOverride: 1600,
     temperatureOverride: 0.35,
   });
 
