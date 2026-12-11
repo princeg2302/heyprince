@@ -22,6 +22,8 @@ jobs:
       - name: TypeScript typecheck
         run: npx tsc --noEmit
       - name: Production build
+        env:
+          PAYLOAD_SECRET: ci-only-build-secret-not-used-at-runtime-2026
         run: npm run build
       - name: Workforce archive regression checks
         run: npm run test:workforce-static
