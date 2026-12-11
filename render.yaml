@@ -2,6 +2,9 @@ services:
   - type: web
     name: heyprince-ai-backend
     runtime: docker
+    plan: free
+    region: virginia
+    branch: feat/python-ai-workforce-real-execution
     rootDir: heyprince-ai-backend
     dockerfilePath: ./Dockerfile
     dockerContext: .
