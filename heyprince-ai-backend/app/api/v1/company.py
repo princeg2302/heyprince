@@ -13,6 +13,7 @@ from app.company.discussions import (
     get_employee_by_id
 )
 from app.core.database import db
+from app.llm.router import llm_router
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
