@@ -18,6 +18,7 @@ const companyOrchestrator = read('../lib/company/orchestrator.ts');
 const pythonCompanyApi = read('../../heyprince-ai-backend/app/api/v1/company.py');
 const pythonDiscussions = read('../../heyprince-ai-backend/app/company/discussions.py');
 const productivityReporter = read('../lib/company/productivity-reporter.ts');
+const dailyNewsOrchestrator = read('../lib/daily-news/orchestrator.ts');
 
 checks.push(['worker uses durable database lease', worker.includes('withWorkerLease')]);
 checks.push(['latency and SEO tasks use stable issue fingerprints', worker.includes('hasRecentCompanyTaskFingerprint') && worker.includes('issueFingerprint') && db.includes('execution_payload->>\'issueFingerprint\'' )]);
@@ -35,6 +36,8 @@ checks.push(['archive API checks admin session', archiveRoute.includes('getCurre
 checks.push(['archive UI supports restore and pagination', archiveUi.includes("activeTab === 'archive'") && archiveUi.includes('handleRestoreArchive') && archiveUi.includes('fetchArchive(false)')]);
 checks.push(['base schema defines worker lease table', schema.includes('CREATE TABLE IF NOT EXISTS company_worker_leases')]);
 checks.push(['Python backend failures do not silently fall back', chiefOrchestrator.includes('TypeScript fallback is disabled')]);
+checks.push(['Daily News generation requires the Python backend when executing', dailyNewsOrchestrator.includes('Python AI backend is required for Daily News generation')]);
+checks.push(['Daily News does not silently fall back to TypeScript generation', !dailyNewsOrchestrator.includes('falling back to local TypeScript generator') && !dailyNewsOrchestrator.includes('generateDailyPost(collection.availableItems') && !dailyNewsOrchestrator.includes('generateCustomTopicPost(topicPrompt')]);
 checks.push(['Python overview hides archived discussions and tasks', pythonCompanyApi.includes("status = 'in_progress' AND archived_at IS NULL") && pythonCompanyApi.includes('archived_at IS NULL AND status IN')]);
 checks.push(['Python discussion engine cannot read archived records', pythonDiscussions.includes('m.archived_at IS NULL') && pythonDiscussions.includes('id = $1 AND archived_at IS NULL')]);
 checks.push(['daily reports exclude archived logs and tasks', productivityReporter.includes('archived_at IS NULL AND created_at::date') && productivityReporter.includes('archived_at IS NULL AND status IN')]);
