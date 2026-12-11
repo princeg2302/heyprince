@@ -78,6 +78,7 @@ export default function CompanyOfficeClient() {
   const [memoryItems, setMemoryItems] = useState<CompanyMemory[]>([]);
   const [archivedItems, setArchivedItems] = useState<Array<{ id: string; record_type: string; title: string; archived_at: string; archive_reason: string | null }>>([]);
   const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveHasMore, setArchiveHasMore] = useState(false);
   const [restoringArchiveId, setRestoringArchiveId] = useState<string | null>(null);
 
   // Action states
@@ -164,15 +165,17 @@ export default function CompanyOfficeClient() {
     } catch {}
   };
 
-  const fetchArchive = async () => {
+  const fetchArchive = async (reset = true) => {
     setArchiveLoading(true);
+    const offset = reset ? 0 : archivedItems.length;
     try {
-      const res = await fetch('/api/admin/company/archive');
+      const res = await fetch(`/api/admin/company/archive?limit=100&offset=${offset}`);
       const json = await res.json();
-      if (json.success) setArchivedItems(json.items || []);
-      else showToast(json.error || 'Failed to load archive', 'error');
-    } catch {
-      showToast('Network error loading archive', 'error');
+      if (!res.ok || !json.success) throw new Error(json.error || 'Failed to load archive');
+      setArchivedItems((current) => reset ? (json.items || []) : [...current, ...(json.items || [])]);
+      setArchiveHasMore(Boolean(json.hasMore));
+    } catch (error: any) {
+      showToast(error?.message || 'Network error loading archive', 'error');
     } finally {
       setArchiveLoading(false);
     }
@@ -1385,6 +1388,14 @@ export default function CompanyOfficeClient() {
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+          {archiveHasMore && (
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <button onClick={() => fetchArchive(false)} disabled={archiveLoading} className="co-btn co-btn-secondary">
+                {archiveLoading ? <Loader2 style={{ width: 14, height: 14, animation: 'spin 1s linear infinite' }} /> : null}
+                Load more archived records
+              </button>
             </div>
           )}
         </div>
