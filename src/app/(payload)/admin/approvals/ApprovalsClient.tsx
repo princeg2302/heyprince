@@ -296,6 +296,24 @@ export default function ApprovalsClient() {
 
       const convertedVapidKey = urlB64ToUint8Array(keyData.publicKey);
       let subscription = await registration.pushManager.getSubscription();
+      if (subscription) {
+        // VAPID key rotation invalidates the old push subscription. Compare the
+        // key bound to the existing subscription and recreate it when needed.
+        const existingApplicationKey = subscription.options.applicationServerKey;
+        const expectedApplicationKey = new Uint8Array(convertedVapidKey);
+        const existingKeyBytes = existingApplicationKey
+          ? new Uint8Array(existingApplicationKey)
+          : null;
+        const keyMatches = Boolean(
+          existingKeyBytes &&
+          existingKeyBytes.length === expectedApplicationKey.length &&
+          existingKeyBytes.every((byte, index) => byte === expectedApplicationKey[index])
+        );
+        if (!keyMatches) {
+          await subscription.unsubscribe();
+          subscription = null;
+        }
+      }
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
