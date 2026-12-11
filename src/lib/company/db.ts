@@ -452,10 +452,15 @@ export async function hasRecentCompanyTaskFingerprint(
        SELECT 1
        FROM company_tasks
        WHERE archived_at IS NULL
-         AND created_at >= NOW() - ($3::int * INTERVAL '1 day')
          AND (
-           execution_payload->>'issueFingerprint' = $1
-           OR ($2::text IS NOT NULL AND title = $2)
+           (
+             execution_payload->>'issueFingerprint' = $1
+             OR ($2::text IS NOT NULL AND title = $2)
+           )
+           AND (
+             status IN ('pending', 'in_progress', 'review_ready')
+             OR created_at >= NOW() - ($3::int * INTERVAL '1 day')
+           )
          )
      ) AS found;`,
     [issueFingerprint, fallbackTitle || null, Math.max(1, Math.min(30, Math.floor(lookbackDays)))]
