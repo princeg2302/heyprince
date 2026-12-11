@@ -849,30 +849,42 @@ export async function getOutreachAnalyticsSummary(): Promise<{
 
 
 /**
- * Execute one worker cycle under a PostgreSQL session advisory lock.
- * The lock and unlock use the same checked-out client so it remains reliable
- * across serverless instances and pooled connections.
+ * Acquire a durable database lease for a worker cycle.
+ * Uses an atomic upsert rather than session advisory locks because Supabase's
+ * transaction pooler may route separate statements to different connections.
+ * Expired leases can be reclaimed after a crashed serverless invocation.
  */
 export async function withAdvisoryLock<T>(
   lockKey: number,
-  work: () => Promise<T>
+  work: () => Promise<T>,
+  leaseSeconds = 900
 ): Promise<{ acquired: boolean; result?: T }> {
-  const client = await getOutreachPool().connect();
-  let acquired = false;
+  const { randomUUID } = await import('node:crypto');
+  const ownerToken = randomUUID();
+  const lockName = `company-workforce:${lockKey}`;
+  const db = getOutreachPool();
+
+  const acquired = await db.query(
+    `INSERT INTO company_worker_leases (lock_name, owner_token, expires_at, updated_at)
+     VALUES ($1, $2::uuid, NOW() + ($3::int * INTERVAL '1 second'), NOW())
+     ON CONFLICT (lock_name) DO UPDATE
+       SET owner_token = EXCLUDED.owner_token,
+           expires_at = EXCLUDED.expires_at,
+           updated_at = NOW()
+       WHERE company_worker_leases.expires_at <= NOW()
+     RETURNING owner_token;`,
+    [lockName, ownerToken, leaseSeconds]
+  );
+
+  if (acquired.rowCount !== 1) return { acquired: false };
+
   try {
-    const lockResult = await client.query('SELECT pg_try_advisory_lock($1) AS locked;', [lockKey]);
-    acquired = Boolean(lockResult.rows[0]?.locked);
-    if (!acquired) return { acquired: false };
-    return { acquired: true, result: await work() };
+    const result = await work();
+    return { acquired: true, result };
   } finally {
-    if (acquired) {
-      try {
-        await client.query('SELECT pg_advisory_unlock($1);', [lockKey]);
-      } finally {
-        client.release();
-      }
-    } else {
-      client.release();
-    }
+    await db.query(
+      'DELETE FROM company_worker_leases WHERE lock_name = $1 AND owner_token = $2::uuid;',
+      [lockName, ownerToken]
+    );
   }
 }
