@@ -39,9 +39,9 @@ class ProposeAgentRequest(BaseModel):
 async def get_overview(auth: Dict[str, Any] = Depends(verify_internal_auth)):
     employees = await get_all_employees()
     rooms = await get_virtual_rooms()
-    disc_rows = await db.query("SELECT * FROM company_discussions WHERE status = 'in_progress' ORDER BY created_at DESC;")
+    disc_rows = await db.query("SELECT * FROM company_discussions WHERE status = 'in_progress' AND archived_at IS NULL ORDER BY created_at DESC;")
     prop_rows = await db.query("SELECT COUNT(*) as count FROM company_proposals WHERE status = 'pending_approval';")
-    task_rows = await db.query("SELECT COUNT(*) as count FROM company_tasks WHERE status IN ('pending', 'in_progress', 'review_ready');")
+    task_rows = await db.query("SELECT COUNT(*) as count FROM company_tasks WHERE archived_at IS NULL AND status IN ('pending', 'in_progress', 'review_ready');")
     
     return {
         "success": True,
