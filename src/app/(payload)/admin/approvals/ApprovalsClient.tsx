@@ -102,12 +102,13 @@ export default function ApprovalsClient() {
       setPushSupported(supported);
 
       if (supported) {
-        navigator.serviceWorker.ready.then((reg) => {
-          reg.pushManager.getSubscription().then((sub) => {
-            if (sub) {
-              setPushSubscribed(true);
-            }
-          });
+        navigator.serviceWorker.getRegistration('/').then((reg) => {
+          if (!reg) return;
+          return reg.pushManager.getSubscription();
+        }).then((sub) => {
+          if (sub) setPushSubscribed(true);
+        }).catch((error) => {
+          console.warn('[Push] Existing subscription check failed:', error);
         });
       }
     }
@@ -270,46 +271,50 @@ export default function ApprovalsClient() {
 
     setEnablingPush(true);
     try {
-      // 1. Register Service Worker
-      const registration = await navigator.serviceWorker.register('/sw.js');
-      await navigator.serviceWorker.ready;
-
-      // 2. Request Notification Permission
-      const permission = await Notification.requestPermission();
+      // requestPermission must happen immediately inside the click gesture.
+      // Awaiting service-worker registration first can consume iOS/Safari user activation.
+      if (Notification.permission === 'denied') {
+        throw new Error('Notifications are blocked for this site. Open your browser/site settings and change Notifications to Allow, then try again.');
+      }
+      const permission = Notification.permission === 'granted'
+        ? 'granted'
+        : await Notification.requestPermission();
       if (permission !== 'granted') {
-        showToast('Notification permission was not granted.', 'error');
-        setEnablingPush(false);
-        return;
+        throw new Error(permission === 'denied'
+          ? 'Notification permission is blocked. Enable it in your browser or iPhone Home Screen app settings.'
+          : 'Notification permission was not granted. Tap Enable again and choose Allow.');
       }
 
-      // 3. Fetch VAPID Public Key
-      const keyRes = await fetch('/api/admin/push/vapid-public-key');
+      const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      await registration.update().catch(() => undefined);
+
+      const keyRes = await fetch('/api/admin/push/vapid-public-key', { cache: 'no-store' });
       const keyData = await keyRes.json();
-      if (!keyData.success || !keyData.publicKey) {
-        throw new Error('Failed to retrieve VAPID public key');
+      if (!keyRes.ok || !keyData.success || !keyData.publicKey) {
+        throw new Error(keyData.error || 'Push server configuration is incomplete.');
       }
 
-      // 4. Subscribe with Push Manager
       const convertedVapidKey = urlB64ToUint8Array(keyData.publicKey);
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: convertedVapidKey,
-      });
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: convertedVapidKey,
+        });
+      }
 
-      // 5. Send subscription to server
       const saveRes = await fetch('/api/admin/push/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ subscription }),
       });
-
       const saveData = await saveRes.json();
-      if (saveData.success) {
-        setPushSubscribed(true);
-        showToast('iPhone Lock Screen Push Notifications activated!', 'success');
-      } else {
-        showToast(saveData.error || 'Failed to save subscription', 'error');
+      if (!saveRes.ok || !saveData.success) {
+        throw new Error(saveData.error || 'Failed to save push subscription.');
       }
+
+      setPushSubscribed(true);
+      showToast('Push notifications enabled on this device.', 'success');
     } catch (err: any) {
       console.error('[EnablePush] Error:', err);
       showToast(err?.message || 'Error subscribing to push notifications', 'error');
