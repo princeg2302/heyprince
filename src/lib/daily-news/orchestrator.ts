@@ -453,7 +453,7 @@ export async function executeDailyNewsAutomation(params?: {
     // Python is authoritative for the article cover. Never replace it with a
     // TypeScript-generated placeholder or silently fall back when it is absent.
     let coverImageUrl = String((generated as any).coverImage || '');
-    if (!/^https?:\\/\\//i.test(coverImageUrl) || coverImageUrl === '/assets/blog/photo1.webp') {
+    if (!/^https?:\/\//i.test(coverImageUrl) || coverImageUrl === '/assets/blog/photo1.webp') {
       throw new Error('Python Daily News response did not include a verified generated cover image.');
     }
 
