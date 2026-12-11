@@ -84,6 +84,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
 
   let taskSuccess = false;
   let taskResult: any = null;
+  let executionSource: 'python' | 'typescript' = 'typescript';
   let errorMessage: string | null = null;
 
   try {
@@ -94,6 +95,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
         payload,
       });
       if (pythonRes.success && pythonRes.data?.result) {
+        executionSource = 'python';
         taskResult = pythonRes.data.result;
         taskSuccess = true;
         console.log('[Chief Orchestrator] Agent executed successfully via dedicated Python AI backend.');
@@ -163,6 +165,12 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
     taskSuccess = false;
     errorMessage = err?.message || 'Agent execution failed unexpectedly.';
     console.error(`[Chief Orchestrator] Agent execution error (${agentId}):`, err);
+  }
+
+  if (taskResult && typeof taskResult === 'object' && !Array.isArray(taskResult)) {
+    taskResult = { ...taskResult, executionSource };
+  } else if (taskResult !== null) {
+    taskResult = { output: taskResult, executionSource };
   }
 
   const durationMs = Date.now() - startTime;
