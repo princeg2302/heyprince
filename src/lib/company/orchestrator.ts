@@ -464,7 +464,9 @@ export async function processCompanyTask(taskId: string): Promise<{
   const agent = await getEmployeeById(task.assigned_to);
 
   // 3. Generate authentic, specialized deliverable
-  const deliverable = await generateTaskExecutionDeliverable({
+  let deliverable;
+  try {
+    const deliverable = await generateTaskExecutionDeliverable({
     agent: agent || {
       id: task.assigned_to,
       legacy_agent_id: null,
@@ -487,6 +489,26 @@ export async function processCompanyTask(taskId: string): Promise<{
     taskDescription: task.description,
     acceptanceCriteria: task.acceptance_criteria || [],
   });
+  } catch (executionError: any) {
+    const reason = executionError?.message || 'Unknown task execution error';
+    const failedOutput = {
+      executionStatus: 'failed',
+      evidenceCollected: false,
+      failure: reason,
+      failedAt: new Date().toISOString(),
+    };
+    const failedTask = await updateTaskStatus(
+      taskId,
+      'failed',
+      failedOutput,
+      `Execution failed before a deliverable was produced: ${reason}`
+    );
+    return {
+      success: false,
+      task: failedTask,
+      message: `Task execution failed: ${reason}`,
+    };
+  }
 
   const outputResult: Record<string, any> = {
     generatedAt: new Date().toISOString(),
