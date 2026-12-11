@@ -69,7 +69,9 @@ CREATE TABLE IF NOT EXISTS company_discussions (
   conclusion JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   concluded_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  archived_at TIMESTAMPTZ,
+  archive_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_company_discussions_room ON company_discussions(room_id, status);
@@ -84,7 +86,9 @@ CREATE TABLE IF NOT EXISTS company_messages (
   content TEXT NOT NULL,
   evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
   tokens_used INTEGER NOT NULL DEFAULT 0,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  archived_at TIMESTAMPTZ,
+  archive_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_company_messages_discussion ON company_messages(discussion_id, created_at ASC);
@@ -110,7 +114,9 @@ CREATE TABLE IF NOT EXISTS company_tasks (
   started_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  archived_at TIMESTAMPTZ,
+  archive_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_company_tasks_assigned ON company_tasks(assigned_to, status);
