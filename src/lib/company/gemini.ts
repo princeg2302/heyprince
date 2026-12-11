@@ -4,6 +4,14 @@ import { ToolExecutionResult } from './tools';
 import { executeAICompletion } from '../ai/model-router';
 import { callAiBackend, isAiBackendEnabled } from '../ai-backend-client';
 
+export interface TaskExecutionDeliverable {
+  summary: string;
+  details: string;
+  keyFindings: string[];
+  metrics: Record<string, any>;
+  executionStatus: 'draft_only' | 'executed' | 'verified';
+}
+
 export interface GenerateTurnParams {
   speaker: CompanyEmployee;
   discussionTitle: string;
