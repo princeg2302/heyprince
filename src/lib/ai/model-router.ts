@@ -42,8 +42,8 @@ export const TASK_MODEL_PREFERENCES: Record<AITaskType, ModelPreference> = {
     ],
     geminiFallback: ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'],
     openaiPreferred: 'gpt-4o-mini',
-    maxTokens: 500,
-    temperature: 0.4,
+    maxTokens: 1600,
+    temperature: 0.35,
   },
   memory_learning: {
     geminiPreferred: ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.0-flash-lite'],
@@ -190,57 +190,62 @@ export async function executeAICompletion(
   }
 
 
-  // -------------------------------------------------------------------------
-  // 2. Gemini is a compatibility fallback only; chat defaults to OpenAI
-  // -------------------------------------------------------------------------
-  for (const geminiEntry of geminiKeys) {
-    for (const model of allGeminiModels) {
-      try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiEntry.key}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
-            systemInstruction: { parts: [{ text: effectiveSystem }] },
-            generationConfig: {
-              temperature,
-              maxOutputTokens: maxTokens,
-              ...(params.formatJson ? { responseMimeType: 'application/json' } : {}),
-            },
-          }),
-        });
-
-        clearTimeout(timeoutId);
-
-        if (!res.ok) {
-          // If status is 429 quota or 503 service unavailable, auto-shift to next model
+  // Chat is OpenAI-only. Do not silently switch the user's primary assistant to Gemini.
+  if (params.taskType !== 'high_volume_chat') {
+    // -------------------------------------------------------------------------
+    // 2. Gemini is a compatibility fallback only; chat defaults to OpenAI
+    // -------------------------------------------------------------------------
+    for (const geminiEntry of geminiKeys) {
+      for (const model of allGeminiModels) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiEntry.key}`;
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
+              systemInstruction: { parts: [{ text: effectiveSystem }] },
+              generationConfig: {
+                temperature,
+                maxOutputTokens: maxTokens,
+                ...(params.formatJson ? { responseMimeType: 'application/json' } : {}),
+              },
+            }),
+          });
+  
+          clearTimeout(timeoutId);
+  
+          if (!res.ok) {
+            // If status is 429 quota or 503 service unavailable, auto-shift to next model
+            continue;
+          }
+  
+          const data = await res.json();
+          const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!rawText) continue;
+  
+          const cleanText = sanitizeEmDashes(rawText.trim());
+          const jsonResult = params.formatJson ? extractJsonPayload(cleanText) : undefined;
+  
+          return {
+            text: cleanText,
+            json: jsonResult,
+            provider: geminiEntry.label,
+            model,
+            durationMs: Date.now() - startTime,
+          };
+        } catch {
+          // Network timeout or fetch failure: try next model or key
           continue;
         }
-
-        const data = await res.json();
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (!rawText) continue;
-
-        const cleanText = sanitizeEmDashes(rawText.trim());
-        const jsonResult = params.formatJson ? extractJsonPayload(cleanText) : undefined;
-
-        return {
-          text: cleanText,
-          json: jsonResult,
-          provider: geminiEntry.label,
-          model,
-          durationMs: Date.now() - startTime,
-        };
-      } catch {
-        // Network timeout or fetch failure: try next model or key
-        continue;
       }
     }
+  
+  
   }
 
   // -------------------------------------------------------------------------
