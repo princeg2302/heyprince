@@ -128,7 +128,7 @@ const AGENT_THEMES: Record<string, AgentTheme> = {
 export default function ChiefOfStaffClient() {
   const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'agents' | 'approvals' | 'health' | 'seo' | 'executions' | 'logs'>('agents');
+  const [activeTab, setActiveTab] = useState<'agents' | 'workspace' | 'approvals' | 'health' | 'seo' | 'executions' | 'logs'>('agents');
 
   // Summary State
   const [data, setData] = useState<ChiefDashboardSummary | null>(null);
