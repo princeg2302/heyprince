@@ -1,4 +1,4 @@
-import { query } from '../outreach/db';
+import { getOutreachPool, query } from '../outreach/db';
 import {
   CompanyEmployee,
   CompanyRoom,
@@ -1154,32 +1154,48 @@ export async function restoreArchivedCompanyHistory(
     activity_log: 'chief_activity_logs',
   };
   const table = tableByType[recordType];
-  const rows = await query<{ id: string }>(
-    `UPDATE ${table}
-     SET archived_at = NULL, archive_reason = NULL
-     WHERE id::text = $1 AND archived_at IS NOT NULL
-     RETURNING id::text AS id;`,
-    [id]
-  );
-  if (rows.length === 0) return false;
+  const client = await getOutreachPool().connect();
 
-  // Messages are displayed through their parent discussion. Restoring either
-  // a discussion or one of its messages must not leave the parent hidden.
-  if (recordType === 'discussion') {
-    await query(
-      `UPDATE company_messages
+  try {
+    await client.query('BEGIN');
+    const rows = await client.query<{ id: string }>(
+      `UPDATE ${table}
        SET archived_at = NULL, archive_reason = NULL
-       WHERE discussion_id::text = $1 AND archived_at IS NOT NULL;`,
+       WHERE id::text = $1 AND archived_at IS NOT NULL
+       RETURNING id::text AS id;`,
       [id]
     );
-  } else if (recordType === 'message') {
-    await query(
-      `UPDATE company_discussions
-       SET archived_at = NULL, archive_reason = NULL
-       WHERE id = (SELECT discussion_id FROM company_messages WHERE id::text = $1)
-         AND archived_at IS NOT NULL;`,
-      [id]
-    );
+
+    if (rows.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return false;
+    }
+
+    // Messages are displayed through their parent discussion. Restoring either
+    // a discussion or one of its messages must not leave the parent hidden.
+    if (recordType === 'discussion') {
+      await client.query(
+        `UPDATE company_messages
+         SET archived_at = NULL, archive_reason = NULL
+         WHERE discussion_id::text = $1 AND archived_at IS NOT NULL;`,
+        [id]
+      );
+    } else if (recordType === 'message') {
+      await client.query(
+        `UPDATE company_discussions
+         SET archived_at = NULL, archive_reason = NULL
+         WHERE id = (SELECT discussion_id FROM company_messages WHERE id::text = $1)
+           AND archived_at IS NOT NULL;`,
+        [id]
+      );
+    }
+
+    await client.query('COMMIT');
+    return true;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
   }
-  return true;
 }
