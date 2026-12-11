@@ -604,7 +604,7 @@ export default function ChiefOfStaffClient() {
         </button>
 
         <button
-          onClick={() => setActiveTab('approvals')
+          onClick={() => setActiveTab('approvals')}
           className={`hpa-tab-btn ${activeTab === 'approvals' ? 'active' : ''}`}
           style={{
             background: 'transparent',
