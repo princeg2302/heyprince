@@ -180,6 +180,7 @@ export interface ChiefDashboardSummary {
   openSeoRecommendationsCount: number;
   recentSeoRecommendations: ChiefSeoRecommendation[];
   recentLogs: ChiefActivityLog[];
+  recentTasks: ChiefTask[];
   metrics: {
     totalRuns: number;
     successRate: number;
