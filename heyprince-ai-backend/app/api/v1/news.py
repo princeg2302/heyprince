@@ -41,6 +41,7 @@ async def generate_news_article(
         category=article.get("categoryName") or req.category or "Technology",
         excerpt=article.get("excerpt"),
         article_id=str(article.get("slug") or req.title),
+        sections=article.get("sections") or [],
     )
     cover_url = image.get("url")
     if not cover_url or not str(cover_url).startswith(("https://", "http://")):
