@@ -168,7 +168,7 @@ export async function getRoomById(id: string): Promise<CompanyRoom | null> {
 export async function getLatestDiscussionForRoom(roomId: string): Promise<CompanyDiscussion | null> {
   const targetRoom = roomId || 'company_hq';
   const rows = await query<CompanyDiscussion>(
-    `SELECT * FROM company_discussions WHERE room_id = $1 ORDER BY created_at DESC LIMIT 1;`,
+    `SELECT * FROM company_discussions WHERE room_id = $1 AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1;`,
     [targetRoom]
   );
   if (rows[0]) return rows[0];
@@ -260,7 +260,7 @@ export async function createDiscussion(params: {
 
 export async function getDiscussionById(id: string): Promise<CompanyDiscussion | null> {
   const rows = await query<CompanyDiscussion>(
-    `SELECT * FROM company_discussions WHERE id = $1 LIMIT 1;`,
+    `SELECT * FROM company_discussions WHERE id = $1 AND archived_at IS NULL LIMIT 1;`,
     [id]
   );
   return rows[0] || null;
@@ -729,10 +729,10 @@ export async function getCompanyOverview(): Promise<CompanyOverviewSummary> {
     `SELECT COUNT(*)::text as count FROM company_proposals WHERE status = 'pending_approval';`
   );
   const taskCountRows = await query<{ count: string }>(
-    `SELECT COUNT(*)::text as count FROM company_tasks WHERE status IN ('pending', 'in_progress', 'review_ready');`
+    `SELECT COUNT(*)::text as count FROM company_tasks WHERE archived_at IS NULL AND status IN ('pending', 'in_progress', 'review_ready');`
   );
   const tokenRows = await query<{ sum: string }>(
-    `SELECT COALESCE(SUM(tokens_consumed), 0)::text as sum FROM company_discussions;`
+    `SELECT COALESCE(SUM(tokens_consumed), 0)::text as sum FROM company_discussions WHERE archived_at IS NULL;`
   );
 
   return {
