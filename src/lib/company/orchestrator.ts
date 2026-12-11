@@ -623,8 +623,9 @@ export async function sendCeoDirective(params: {
   // One conversational front door: Mr Goyal owns the response.
   // Specialist selection is planning context, not a reason to emit several
   // near-identical persona messages into the user's chat.
-  const executive = allEmployees.find((employee) => employee.id === MODERATOR_ID);
-  if (!executive) throw new Error('Mr Goyal employee record is missing.');
+  if (!allEmployees.some((employee) => employee.id === MODERATOR_ID)) {
+    throw new Error('Mr Goyal employee record is missing.');
+  }
 
   const advance = await advanceDiscussionTurn(params.discussionId, {
     forcedSpeakerId: MODERATOR_ID,
