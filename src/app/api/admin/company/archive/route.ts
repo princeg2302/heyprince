@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   try {
     const params = new URL(request.url).searchParams;
     const limit = Math.max(1, Math.min(200, Number(params.get('limit')) || 100));
-    const offset = Math.max(0, Number(params.get('offset')) || 0);
+    const offset = Math.min(1_000_000, Math.max(0, Number(params.get('offset')) || 0));
     const rows = await getArchivedCompanyHistory(limit + 1, offset);
     const hasMore = rows.length > limit;
     return NextResponse.json({ success: true, items: rows.slice(0, limit), hasMore, nextOffset: offset + Math.min(rows.length, limit) });
