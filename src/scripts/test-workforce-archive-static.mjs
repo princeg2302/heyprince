@@ -21,6 +21,7 @@ checks.push(['worker uses durable database lease', worker.includes('withWorkerLe
 checks.push(['lease has expiry heartbeat', outreachDb.includes('company_worker_leases') && outreachDb.includes('heartbeat')]);
 checks.push(['worker no longer creates fixed random agendas', !worker.includes('const AGENDAS')]);
 checks.push(['discussion reads do not create records implicitly', !db.includes('initialize the primary unified discussion')]);
+checks.push(['workforce resumes only the latest active discussion', db.includes("status = 'in_progress' AND archived_at IS NULL")]);
 checks.push(['archived discussion/message/task reads are filtered', db.includes('archived_at IS NULL')]);
 checks.push(['archive listing and restore functions exist', db.includes('getArchivedCompanyHistory') && db.includes('restoreArchivedCompanyHistory')]);
 checks.push(['restore is transactional', db.includes("client.query('BEGIN')") && db.includes("client.query('COMMIT')")]);
