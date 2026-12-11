@@ -854,7 +854,7 @@ export async function getOutreachAnalyticsSummary(): Promise<{
  * transaction pooler may route separate statements to different connections.
  * Expired leases can be reclaimed after a crashed serverless invocation.
  */
-export async function withAdvisoryLock<T>(
+export async function withWorkerLease<T>(
   lockKey: number,
   work: () => Promise<T>,
   leaseSeconds = 900
