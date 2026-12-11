@@ -37,7 +37,7 @@ export async function generateDailyProductivityReport(
   }>(`
     SELECT agent_id, action, details, created_at 
     FROM chief_activity_logs 
-    WHERE created_at::date = $1::date 
+    WHERE archived_at IS NULL AND created_at::date = $1::date 
     ORDER BY created_at ASC;
   `, [targetDate]);
 
@@ -234,7 +234,7 @@ export async function generateDailyProductivityReport(
   }>(`
     SELECT title, assigned_to, priority, status, description 
     FROM company_tasks 
-    WHERE status IN ('pending', 'in_progress', 'review_ready') 
+    WHERE archived_at IS NULL AND status IN ('pending', 'in_progress', 'review_ready') 
     ORDER BY CASE priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'medium' THEN 3 ELSE 4 END ASC;
   `);
 

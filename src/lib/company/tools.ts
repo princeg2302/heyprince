@@ -132,6 +132,7 @@ export async function auditLiveDatabaseSeo(
       shortTitlesCount: shortTitles,
       longTitlesCount: longTitles,
       topSampleIssues: issues.slice(0, 5),
+      missingMetaSlugs: issues.filter((issue) => issue.issue === 'Missing meta description').map((issue) => issue.slug),
     },
     summary: `Live SEO audit of ${posts.length} published articles: ${missingMetaDesc} missing meta descriptions, ${shortTitles} short titles (<35 chars), ${longTitles} titles exceeding SERP width (>65 chars).`,
   };
@@ -188,6 +189,7 @@ export async function getLiveCompanyOverviewMetrics(
     query<{ status: string; count: string }>(`
       SELECT status, COUNT(*) as count
       FROM company_tasks
+      WHERE archived_at IS NULL
       GROUP BY status;
     `),
     query<{ status: string; count: string }>(`

@@ -192,7 +192,7 @@ export async function updateChiefTaskStatus(
 
 export async function getRecentTasks(limit = 20): Promise<ChiefTask[]> {
   const rows = await query<ChiefTask>(
-    `SELECT * FROM chief_tasks ORDER BY created_at DESC LIMIT $1;`,
+    `SELECT * FROM chief_tasks WHERE archived_at IS NULL ORDER BY created_at DESC LIMIT $1;`,
     [limit]
   );
   return rows || [];
@@ -442,7 +442,7 @@ export async function logChiefActivity(
 
 export async function getRecentActivityLogs(limit = 50): Promise<ChiefActivityLog[]> {
   return query<ChiefActivityLog>(
-    `SELECT * FROM chief_activity_logs ORDER BY created_at DESC LIMIT $1;`,
+    `SELECT * FROM chief_activity_logs WHERE archived_at IS NULL ORDER BY created_at DESC LIMIT $1;`,
     [limit]
   );
 }

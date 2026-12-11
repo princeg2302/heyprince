@@ -1,7 +1,15 @@
 import { supabase } from "@/lib/admin-db";
 
 export default async function TodosPage() {
-  const { data: todos, error } = await supabase.from("todos").select();
+  let todos: Array<{ id: string | number; name?: string; title?: string }> | null = null;
+  let error: { message: string } | null = null;
+  try {
+    const result = await supabase.from("todos").select();
+    todos = result.data;
+    error = result.error;
+  } catch (err) {
+    error = { message: err instanceof Error ? err.message : "Supabase is not configured or unavailable." };
+  }
 
   return (
     <main style={{ padding: "4rem 2rem", maxWidth: "600px", margin: "0 auto", color: "#fff", fontFamily: "sans-serif" }}>

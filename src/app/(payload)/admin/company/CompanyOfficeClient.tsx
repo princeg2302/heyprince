@@ -65,7 +65,7 @@ const STATUS_CONFIG: Record<EmployeeStatus, { label: string; color: string; dot:
 
 export default function CompanyOfficeClient() {
   const { showToast } = useToast();
-  const [activeTab, setActiveTab] = useState<'office' | 'workforce' | 'tasks' | 'proposals' | 'memory'>('office');
+  const [activeTab, setActiveTab] = useState<'office' | 'workforce' | 'tasks' | 'proposals' | 'memory' | 'archive'>('office');
   const [loading, setLoading] = useState(true);
 
   // Core Data
@@ -76,6 +76,11 @@ export default function CompanyOfficeClient() {
   const [tasks, setTasks] = useState<CompanyTask[]>([]);
   const [proposals, setProposals] = useState<CompanyProposal[]>([]);
   const [memoryItems, setMemoryItems] = useState<CompanyMemory[]>([]);
+  const [archivedItems, setArchivedItems] = useState<Array<{ id: string; record_type: string; title: string; archived_at: string; archive_reason: string | null }>>([]);
+  const [archiveLoading, setArchiveLoading] = useState(false);
+  const [archiveHasMore, setArchiveHasMore] = useState(false);
+  const [archiveNextOffset, setArchiveNextOffset] = useState(0);
+  const [restoringArchiveId, setRestoringArchiveId] = useState<string | null>(null);
 
   // Action states
   const [advancingTurn, setAdvancingTurn] = useState(false);
@@ -161,6 +166,44 @@ export default function CompanyOfficeClient() {
     } catch {}
   };
 
+  const fetchArchive = async (reset = true) => {
+    setArchiveLoading(true);
+    const offset = reset ? 0 : archiveNextOffset;
+    try {
+      const res = await fetch(`/api/admin/company/archive?limit=100&offset=${offset}`);
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || 'Failed to load archive');
+      setArchivedItems((current) => reset ? (json.items || []) : [...current, ...(json.items || [])]);
+      setArchiveHasMore(Boolean(json.hasMore));
+      setArchiveNextOffset(Number(json.nextOffset) || 0);
+    } catch (error: any) {
+      showToast(error?.message || 'Network error loading archive', 'error');
+    } finally {
+      setArchiveLoading(false);
+    }
+  };
+
+  const handleRestoreArchive = async (item: { id: string; record_type: string }) => {
+    if (restoringArchiveId) return;
+    setRestoringArchiveId(item.id);
+    try {
+      const res = await fetch('/api/admin/company/archive', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, recordType: item.record_type }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || 'Restore failed');
+      setArchivedItems((items) => items.filter((entry) => !(entry.id === item.id && entry.record_type === item.record_type)));
+      await Promise.all([fetchCompanyData(), fetchTasks()]);
+      showToast('Archived record restored', 'success');
+    } catch (error: any) {
+      showToast(error?.message || 'Failed to restore record', 'error');
+    } finally {
+      setRestoringArchiveId(null);
+    }
+  };
+
   const fetchMemory = async () => {
     try {
       const res = await fetch('/api/admin/company/memory');
@@ -174,6 +217,7 @@ export default function CompanyOfficeClient() {
     fetchTasks();
     fetchProposals();
     fetchMemory();
+    fetchArchive();
   }, []);
 
   // Scroll to bottom of message list when messages change
@@ -650,6 +694,7 @@ export default function CompanyOfficeClient() {
             { id: 'tasks', label: 'Task Matrix', icon: CheckSquare, badge: overview?.openTasksCount },
             { id: 'proposals', label: 'CEO Approval Gate', icon: ShieldCheck, badge: overview?.pendingProposalsCount, badgeColor: '#f59e0b' },
             { id: 'memory', label: 'Company Brain & Memory', icon: Brain },
+            { id: 'archive', label: 'Archived History', icon: Clock, badge: archivedItems.length }
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
@@ -1310,6 +1355,54 @@ export default function CompanyOfficeClient() {
       {/* ==================================================================== */}
       {/* TAB 5: COMPANY BRAIN & MEMORY                                        */}
       {/* ==================================================================== */}
+      {activeTab === 'archive' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div className="co-pane-header">
+            <div>
+              <h2 className="co-stage-title" style={{ fontSize: '1.4rem' }}>Archived Company History</h2>
+              <p className="co-stage-sub">Older discussions, messages, tasks and activity logs are preserved here. Restore a record to return it to normal views.</p>
+            </div>
+            <button onClick={() => fetchArchive(true)} disabled={archiveLoading} className="co-btn co-btn-secondary">
+              <RefreshCw style={{ width: 14, height: 14 }} /> Refresh archive
+            </button>
+          </div>
+          {archiveLoading ? (
+            <div style={{ padding: 36, textAlign: 'center', color: 'var(--co-text-muted)' }}>
+              <Loader2 style={{ width: 22, height: 22, margin: '0 auto 8px', animation: 'spin 1s linear infinite' }} />Loading archived history...
+            </div>
+          ) : archivedItems.length === 0 ? (
+            <div className="co-generic-card" style={{ padding: 32, textAlign: 'center' }}>No archived records found.</div>
+          ) : (
+            <div className="co-card-grid">
+              {archivedItems.map((item) => (
+                <div key={item.record_type + ':' + item.id} className="co-generic-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
+                    <span style={{ fontSize: 11, textTransform: 'uppercase', color: '#c4b5fd', fontWeight: 800 }}>{item.record_type.replace('_', ' ')}</span>
+                    <span style={{ fontSize: 11, color: 'var(--co-text-dim)' }}>{new Date(item.archived_at).toLocaleString()}</span>
+                  </div>
+                  <strong style={{ color: 'var(--co-text)' }}>{item.title || 'Untitled record'}</strong>
+                  {item.archive_reason && <p style={{ margin: 0, fontSize: 12, color: 'var(--co-text-muted)' }}>{item.archive_reason}</p>}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 8, borderTop: '1px solid var(--co-border)' }}>
+                    <button className="co-btn co-btn-secondary" disabled={restoringArchiveId === item.id} onClick={() => handleRestoreArchive(item)}>
+                      {restoringArchiveId === item.id ? <Loader2 style={{ width: 14, height: 14, animation: 'spin 1s linear infinite' }} /> : <RotateCcw style={{ width: 14, height: 14 }} />}
+                      Restore
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {archiveHasMore && (
+            <div style={{ display: 'flex', justifyContent: 'center' }}>
+              <button onClick={() => fetchArchive(false)} disabled={archiveLoading} className="co-btn co-btn-secondary">
+                {archiveLoading ? <Loader2 style={{ width: 14, height: 14, animation: 'spin 1s linear infinite' }} /> : null}
+                Load more archived records
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {activeTab === 'memory' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="co-pane-header">

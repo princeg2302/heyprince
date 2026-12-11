@@ -69,7 +69,9 @@ CREATE TABLE IF NOT EXISTS company_discussions (
   conclusion JSONB,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   concluded_at TIMESTAMPTZ,
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  archived_at TIMESTAMPTZ,
+  archive_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_company_discussions_room ON company_discussions(room_id, status);
@@ -84,7 +86,9 @@ CREATE TABLE IF NOT EXISTS company_messages (
   content TEXT NOT NULL,
   evidence JSONB NOT NULL DEFAULT '{}'::jsonb,
   tokens_used INTEGER NOT NULL DEFAULT 0,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  archived_at TIMESTAMPTZ,
+  archive_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_company_messages_discussion ON company_messages(discussion_id, created_at ASC);
@@ -110,7 +114,9 @@ CREATE TABLE IF NOT EXISTS company_tasks (
   started_at TIMESTAMPTZ,
   completed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  archived_at TIMESTAMPTZ,
+  archive_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_company_tasks_assigned ON company_tasks(assigned_to, status);
@@ -265,3 +271,29 @@ EXCEPTION
   WHEN undefined_table THEN NULL;
   WHEN OTHERS THEN NULL;
 END $$;
+
+
+-- Durable worker leases for serverless-safe autonomous execution.
+-- This table is accessed only by the trusted server-side PostgreSQL connection.
+CREATE TABLE IF NOT EXISTS company_worker_leases (
+  lock_name TEXT PRIMARY KEY,
+  owner_token UUID NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_company_worker_leases_expires_at
+  ON company_worker_leases(expires_at);
+
+ALTER TABLE company_worker_leases ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE company_worker_leases FROM anon, authenticated;
+GRANT ALL ON TABLE company_worker_leases TO service_role;
+
+CREATE INDEX IF NOT EXISTS idx_company_discussions_archived_at
+  ON company_discussions(archived_at) WHERE archived_at IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_company_messages_archived_at
+  ON company_messages(archived_at) WHERE archived_at IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_company_tasks_archived_at
+  ON company_tasks(archived_at) WHERE archived_at IS NOT NULL;
