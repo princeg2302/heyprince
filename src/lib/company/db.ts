@@ -1161,5 +1161,25 @@ export async function restoreArchivedCompanyHistory(
      RETURNING id::text AS id;`,
     [id]
   );
-  return rows.length > 0;
+  if (rows.length === 0) return false;
+
+  // Messages are displayed through their parent discussion. Restoring either
+  // a discussion or one of its messages must not leave the parent hidden.
+  if (recordType === 'discussion') {
+    await query(
+      `UPDATE company_messages
+       SET archived_at = NULL, archive_reason = NULL
+       WHERE discussion_id::text = $1 AND archived_at IS NOT NULL;`,
+      [id]
+    );
+  } else if (recordType === 'message') {
+    await query(
+      `UPDATE company_discussions
+       SET archived_at = NULL, archive_reason = NULL
+       WHERE id = (SELECT discussion_id FROM company_messages WHERE id::text = $1)
+         AND archived_at IS NOT NULL;`,
+      [id]
+    );
+  }
+  return true;
 }
