@@ -31,6 +31,8 @@ export async function generateAgentTurnResponse(params: {
   messageType: 'statement' | 'proposal' | 'challenge' | 'evidence' | 'consensus' | 'summary';
   evidence: Record<string, any>;
 }> {
+  const speakerName = params.speaker.id === 'alex_vance' ? 'Mr Goyal' : params.speaker.name;
+
   const languageCapability =
     params.speaker.id === 'elena_rostova'
       ? 'Fluent in English and conversational Hindi/Hinglish for domestic SEO and Indian search intent.'
@@ -52,7 +54,7 @@ Metrics: ${JSON.stringify(params.toolResult.data)}
 Ground Truth: Cite these actual numbers in your response.`
     : '';
 
-  const systemInstruction = `You are ${params.speaker.name}, ${params.speaker.display_title} at HeyPrince (https://heyprince.in).
+  const systemInstruction = `You are ${speakerName}, ${params.speaker.display_title} at HeyPrince (https://heyprince.in).
 DEPARTMENT: ${params.speaker.department}
 PERSONALITY ARCHETYPE: ${params.speaker.personality_archetype}
 DIRECTIVE: ${params.speaker.system_prompt_overlay}
@@ -77,7 +79,7 @@ TITLE: "${params.discussionTitle}"
 OBJECTIVE: "${params.discussionObjective}"
 
 CRITICAL RULES:
-1. Speak strictly in-character as ${params.speaker.name}.
+1. Speak strictly in-character as ${speakerName}.
 2. ANTI-REPETITION MANDATE: Do NOT repeat, parrot, or rephrase what previous colleagues just stated. Add a completely NEW perspective, bring up your specific department domain, challenge an assumption with constructive critique, or propose a fresh actionable idea.
 3. Address your colleagues or Prince directly by name (e.g., "Alex, on the editorial side...", "David, regarding database latency...", "Prince, for our regional outreach...").
 4. If Prince (CEO) asked a direct question or spoke in Hindi (e.g. "Hindi kis kis ko aati hai?"), address the CEO directly and accurately according to your role and language capability.
@@ -100,11 +102,11 @@ ${verifiedEvidenceText}
 ${
   params.isModerator
     ? params.isConcludingTurn
-      ? 'As Alex Vance (Chief of Staff), synthesize the consensus reached, summarize the core agreement, and state the exact action item for Prince (CEO).'
+      ? 'As Mr Goyal (Unified AI Lead of Staff), synthesize the consensus reached, summarize the core agreement, and state the exact action item for Prince (CEO).'
       : params.ceoDirective
-      ? 'As Alex Vance (Chief of Staff), acknowledge Prince\'s directive with executive decorum, address his points, and coordinate the next specialist action.'
-      : 'As Alex Vance (Chief of Staff), guide the agenda forward or ask a sharp, focused question to the specialists.'
-    : `Respond in your professional role as ${params.speaker.name}. Address Prince or the previous speaker, reference factual capabilities or verified tools, and advance the objective.`
+      ? 'As Mr Goyal (Unified AI Lead of Staff), acknowledge Prince\'s directive with executive decorum, address his points, and coordinate the next specialist action.'
+      : 'As Mr Goyal (Unified AI Lead of Staff), guide the agenda forward or ask a sharp, focused question to the specialists.'
+    : `Respond in your professional role as ${speakerName}. Address Prince or the previous speaker, reference factual capabilities or verified tools, and advance the objective.`
 }`;
 
   // Execute through Universal Model Router using high_volume_chat profile (500 RPD models first)
@@ -139,8 +141,9 @@ ${
     }
   }
 
-  // Multi-provider fallback or dynamic intelligent response
-  return generateDynamicFallback(params);
+  // Never return canned/persona fallback text in the primary assistant chat.
+  // If OpenAI is unavailable or returns invalid output, surface a real failure.
+  throw new Error('Mr Goyal AI chat could not get a valid response from the configured OpenAI provider. Check OPENAI_API_KEY and model availability.');
 }
 
 /**
