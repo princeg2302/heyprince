@@ -88,7 +88,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
   let errorMessage: string | null = null;
 
   try {
-    if (isAiBackendEnabled() && normalizedAgentId !== 'inbound_responder' && normalizedAgentId !== 'alex_vance') {
+    if (isAiBackendEnabled() && normalizedAgentId !== 'inbound_responder' && normalizedAgentId !== 'alex_vance' && normalizedAgentId !== 'lead_scout') {
       const pythonRes = await callAiBackend('/api/v1/chief/run-agent', {
         agent: normalizedAgentId,
         trigger: triggerSource,
@@ -183,10 +183,10 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
     durationMs
   );
 
-  if (taskSuccess) {
-    const itemsProduced =
-      taskResult?.itemsProduced ||
-      (normalizedAgentId === 'alex_vance' ? 1 : taskResult?.recommendations?.length || 1);
+  // Alex's workforce cycle and Lead Scout discovery update their own success stats.
+  // Keep failure accounting here: both workers can throw before their success-stat sync.
+  if (taskSuccess && normalizedAgentId !== 'alex_vance' && normalizedAgentId !== 'lead_scout') {
+    const itemsProduced = taskResult?.itemsProduced || taskResult?.recommendations?.length || 1;
     const tokens = taskResult?.tokensUsed || 350;
     try {
       await updateAgentExecutionTime(agent.id, new Date());
@@ -194,7 +194,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
     } catch (statErr) {
       console.warn('[Chief Orchestrator] Failed updating agent stats:', statErr);
     }
-  } else {
+  } else if (!taskSuccess) {
     try {
       await incrementAgentStats(agent.id, false, 0, 0);
     } catch (statErr) {
