@@ -452,12 +452,13 @@ export async function getRecentActivityLogs(limit = 50): Promise<ChiefActivityLo
 // ============================================================================
 
 export async function getChiefDashboardSummary(): Promise<ChiefDashboardSummary> {
-  const [agents, recentDrafts, latestHealth, openSeo, recentLogs] = await Promise.all([
+  const [agents, recentDrafts, latestHealth, openSeo, recentLogs, recentTasks] = await Promise.all([
     getAllAgents(),
     getDrafts(undefined, 10),
     getLatestHealthAudit(),
     getSeoRecommendations('open', 10),
     getRecentActivityLogs(25),
+    getRecentTasks(20),
   ]);
 
   const activeAgentsCount = agents.filter((a) => a.status === 'enabled').length;
@@ -489,13 +490,14 @@ export async function getChiefDashboardSummary(): Promise<ChiefDashboardSummary>
     agents,
     activeAgentsCount,
     pausedAgentsCount,
-    pendingTasksCount: 0,
+    pendingTasksCount: recentTasks.filter((task) => task.status === 'pending' || task.status === 'running').length,
     draftsAwaitingApprovalCount: pendingDraftsCount,
     recentDrafts,
     latestHealthAudit: latestHealth,
     openSeoRecommendationsCount: openSeo.length,
     recentSeoRecommendations: openSeo,
     recentLogs,
+    recentTasks,
     metrics: {
       totalRuns,
       successRate,
