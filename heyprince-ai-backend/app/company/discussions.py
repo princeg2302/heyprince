@@ -135,7 +135,7 @@ async def advance_discussion_turn(discussion_id: str) -> Dict[str, Any]:
     Alex Vance analyzes discourse, summons the appropriate specialist,
     generates their response in-character, and inserts the message.
     """
-    disc_rows = await db.query("SELECT * FROM company_discussions WHERE id = $1 LIMIT 1;", uuid.UUID(discussion_id))
+    disc_rows = await db.query("SELECT * FROM company_discussions WHERE id = $1 AND archived_at IS NULL LIMIT 1;", uuid.UUID(discussion_id))
     if not disc_rows:
         raise ValueError(f"Discussion {discussion_id} not found")
     discussion = disc_rows[0]
