@@ -1120,3 +1120,63 @@ export async function getLatestDailyCompanyReport(): Promise<DailyCompanyReport 
   return rows[0] || null;
 }
 
+
+
+export type ArchivedHistoryItem = {
+  id: string;
+  record_type: 'discussion' | 'message' | 'company_task' | 'chief_task' | 'activity_log';
+  title: string;
+  archived_at: string;
+  archive_reason: string | null;
+};
+
+export async function getArchivedCompanyHistory(limit = 100): Promise<ArchivedHistoryItem[]> {
+  return query<ArchivedHistoryItem>(
+    `SELECT * FROM (
+      SELECT id::text AS id, 'discussion'::text AS record_type, title,
+             archived_at, archive_reason
+      FROM company_discussions WHERE archived_at IS NOT NULL
+      UNION ALL
+      SELECT id::text, 'message'::text, LEFT(content, 140),
+             archived_at, archive_reason
+      FROM company_messages WHERE archived_at IS NOT NULL
+      UNION ALL
+      SELECT id::text, 'company_task'::text, title,
+             archived_at, archive_reason
+      FROM company_tasks WHERE archived_at IS NOT NULL
+      UNION ALL
+      SELECT id::text, 'chief_task'::text, task_type,
+             archived_at, archive_reason
+      FROM chief_tasks WHERE archived_at IS NOT NULL
+      UNION ALL
+      SELECT id::text, 'activity_log'::text, action,
+             archived_at, archive_reason
+      FROM chief_activity_logs WHERE archived_at IS NOT NULL
+    ) archived
+    ORDER BY archived_at DESC
+    LIMIT $1;`,
+    [limit]
+  );
+}
+
+export async function restoreArchivedCompanyHistory(
+  recordType: ArchivedHistoryItem['record_type'],
+  id: string
+): Promise<boolean> {
+  const tableByType: Record<ArchivedHistoryItem['record_type'], string> = {
+    discussion: 'company_discussions',
+    message: 'company_messages',
+    company_task: 'company_tasks',
+    chief_task: 'chief_tasks',
+    activity_log: 'chief_activity_logs',
+  };
+  const table = tableByType[recordType];
+  const rows = await query<{ id: string }>(
+    `UPDATE ${table}
+     SET archived_at = NULL, archive_reason = NULL
+     WHERE id::text = $1 AND archived_at IS NOT NULL
+     RETURNING id::text AS id;`,
+    [id]
+  );
+  return rows.length > 0;
+}
