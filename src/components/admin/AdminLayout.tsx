@@ -25,7 +25,6 @@ import {
   Sparkles,
   Bot,
   CheckCircle2,
-  Building2,
   Video,
 } from 'lucide-react';
 
