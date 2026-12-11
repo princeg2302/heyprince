@@ -16,7 +16,6 @@ import {
   expireStaleDailyRuns,
 } from './db';
 import { collectDailyNews } from './rss-collector';
-import { generateDailyPost, generateCustomTopicPost } from './content-generator';
 import { generateDailyBlogImages, generateDynamicEditorialImageFallback } from './image-generator';
 import { generateOfficeHumourMeme } from './meme-generator';
 import { createPost } from '../admin-db';
