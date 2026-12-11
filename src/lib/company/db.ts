@@ -442,6 +442,27 @@ export async function createCompanyTask(params: {
   return rows[0];
 }
 
+export async function hasRecentCompanyTaskFingerprint(
+  issueFingerprint: string,
+  fallbackTitle?: string,
+  lookbackDays = 7
+): Promise<boolean> {
+  const rows = await query<{ exists: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1
+       FROM company_tasks
+       WHERE archived_at IS NULL
+         AND created_at >= NOW() - ($3::int * INTERVAL '1 day')
+         AND (
+           execution_payload->>'issueFingerprint' = $1
+           OR ($2::text IS NOT NULL AND title = $2)
+         )
+     ) AS exists;`,
+    [issueFingerprint, fallbackTitle || null, Math.max(1, Math.min(30, Math.floor(lookbackDays)))]
+  );
+  return Boolean(rows[0]?.exists);
+}
+
 export async function getCompanyTasks(filters?: {
   assignedTo?: string;
   status?: TaskStatus;
