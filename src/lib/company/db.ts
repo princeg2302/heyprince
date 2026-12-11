@@ -447,7 +447,7 @@ export async function hasRecentCompanyTaskFingerprint(
   fallbackTitle?: string,
   lookbackDays = 7
 ): Promise<boolean> {
-  const rows = await query<{ exists: boolean }>(
+  const rows = await query<{ found: boolean }>(
     `SELECT EXISTS (
        SELECT 1
        FROM company_tasks
