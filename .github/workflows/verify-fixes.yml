@@ -28,6 +28,8 @@ jobs:
       - name: Production build
         env:
           PAYLOAD_SECRET: ci-only-build-secret-not-used-at-runtime-2026
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ci-only-placeholder-service-role-key-not-valid
         run: npm run build
       - name: Workforce archive regression checks
         run: npm run test:workforce-static
