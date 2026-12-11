@@ -88,7 +88,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
   let errorMessage: string | null = null;
 
   try {
-    if (isAiBackendEnabled() && normalizedAgentId !== 'inbound_responder' && normalizedAgentId !== 'alex_vance') {
+    if (isAiBackendEnabled() && normalizedAgentId !== 'inbound_responder' && normalizedAgentId !== 'alex_vance' && normalizedAgentId !== 'lead_scout') {
       const pythonRes = await callAiBackend('/api/v1/chief/run-agent', {
         agent: normalizedAgentId,
         trigger: triggerSource,
@@ -183,7 +183,9 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
     durationMs
   );
 
-  if (taskSuccess) {
+  // Alex's autonomous workforce cycle updates its own stats inside runAutonomousCompanyCycle.
+  // Avoid incrementing the same cycle a second time in this shared orchestrator.
+  if (taskSuccess && normalizedAgentId !== 'alex_vance') {
     const itemsProduced =
       taskResult?.itemsProduced ||
       (normalizedAgentId === 'alex_vance' ? 1 : taskResult?.recommendations?.length || 1);
@@ -194,7 +196,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
     } catch (statErr) {
       console.warn('[Chief Orchestrator] Failed updating agent stats:', statErr);
     }
-  } else {
+  } else if (!taskSuccess && normalizedAgentId !== 'alex_vance') {
     try {
       await incrementAgentStats(agent.id, false, 0, 0);
     } catch (statErr) {
