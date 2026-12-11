@@ -245,7 +245,7 @@ async function runAutonomousCompanyCycleUnlocked(): Promise<AutonomousCycleRepor
  * cron/manual invocations across separate Vercel serverless instances.
  */
 export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport> {
-  const locked = await withAdvisoryLock(724202611, runAutonomousCompanyCycleUnlocked);
+  const locked = await withWorkerLease(724202611, runAutonomousCompanyCycleUnlocked);
   if (!locked.acquired || !locked.result) {
     const timestamp = new Date().toISOString();
     return {
