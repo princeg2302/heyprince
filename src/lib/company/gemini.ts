@@ -419,6 +419,7 @@ export interface TaskExecutionDeliverable {
   details: string;
   keyFindings: string[];
   metrics?: Record<string, any>;
+  executionStatus: 'draft_only';
 }
 
 export async function generateTaskExecutionDeliverable(params: {
@@ -448,6 +449,12 @@ TASK: "${taskTitle}"
 POINT / DETAILED INSTRUCTIONS: "${taskDescription}"
 ACCEPTANCE CRITERIA: ${acceptanceCriteria.join('; ')}
 
+EXECUTION HONESTY RULES:
+- This function has no live browser, repository, CMS, analytics, or deployment tools attached. You are preparing a draft work product only.
+- Never claim that code was changed, a website was audited, a page was published, a lead was contacted, a benchmark was measured, or acceptance criteria were verified.
+- Do not invent search volumes, traffic, performance metrics, client facts, ROI, or completion percentages. If data is unavailable, explicitly say it must be measured or verified by the relevant tool.
+- Separate proposed actions from completed actions. State exactly what evidence is missing before independent review can approve execution.
+
 CRITICAL ROLE-SPECIFIC MANDATES:
 - If Marcus Sterling (Editorial): Produce a comprehensive technical content outline and draft. Provide a compelling headline, strategic thesis, 3-4 structured body sections with high-level code/architectural guidelines, key takeaways, and a clear call-to-action. ZERO em-dashes.
 - If Elena Rostova (SEO): Formulate a quantitative search strategy. Provide high-intent primary and secondary keywords, search volume/competition tiers, on-page optimization blueprint, URL slug, meta tags, and internal link structure.
@@ -462,14 +469,14 @@ STRICT RULE: Absolutely no em-dashes (—). Return strictly valid JSON:
   "summary": "2-3 sentence executive summary of the deliverable and outcome for Prince (CEO)",
   "details": "Full detailed markdown document of the deliverable with headers, bullet points, and actionable guidance",
   "keyFindings": ["Finding 1", "Finding 2", "Finding 3", "Finding 4"],
-  "metrics": { "key": "value" }
+  "metrics": { "executionStatus": "draft_only", "evidenceCollected": false }
 }`;
 
   const userPrompt = `Execute the task "${taskTitle}" based on point "${taskDescription}".
 Acceptance criteria:
 ${acceptanceCriteria.map((c) => `- ${c}`).join('\n')}
 
-Produce the complete professional deliverable now.`;
+Prepare a professional draft work product and execution checklist. Do not claim that any real-world or production action has already happened.`;
 
   const completion = await executeAICompletion({
     taskType: 'balanced',
@@ -483,10 +490,11 @@ Produce the complete professional deliverable now.`;
   if (completion.json) {
     const parsed = completion.json;
     return {
-      summary: sanitizeEmDashes(parsed.summary || `Deliverable completed for "${taskTitle}" by ${agent.name}.`),
+      summary: sanitizeEmDashes(parsed.summary || `Draft work product prepared for "${taskTitle}" by ${agent.name}. Execution and verification remain pending.`),
       details: sanitizeEmDashes(parsed.details || ''),
       keyFindings: (parsed.keyFindings || []).map((k: string) => sanitizeEmDashes(k)),
-      metrics: parsed.metrics || {},
+      metrics: { ...(parsed.metrics || {}), executionStatus: 'draft_only', evidenceCollected: false },
+      executionStatus: 'draft_only',
     };
   }
 
@@ -500,108 +508,31 @@ function generateFallbackTaskDeliverable(
   taskDescription: string,
   acceptanceCriteria: string[]
 ): TaskExecutionDeliverable {
-  const summary = sanitizeEmDashes(
-    `${agent.name} has executed "${taskTitle}" in full alignment with HeyPrince standards. All ${acceptanceCriteria.length} criteria were analyzed, documented, and prepared for executive review.`
-  );
-
-  let details = '';
-  let keyFindings: string[] = [];
-  let metrics: Record<string, any> = {};
-
-  if (agent.id === 'marcus_sterling') {
-    details = `### Content Architecture & Editorial Deliverable: ${taskTitle}
-
-**Target Audience:** Senior Engineering Leaders, Founders, and Technical Decision Makers.
-**Focus Point:** ${taskDescription}
-
-#### 1. Strategic Thesis
-Modern software architecture demands performant, scalable foundations. HeyPrince delivers production-grade Next.js and AI solutions engineered without bloat or latency bottlenecks.
-
-#### 2. Key Structural Sections
-- **The Core Problem:** Technical debt and inefficient legacy patterns degrade conversion rates and user experience.
-- **Modern Architectural Blueprint:** Leveraging React Server Components, server actions, and localized edge caching to minimize client bundle weight.
-- **Production Best Practices:** Strict type safety, clean API contracts, and verified telemetry monitoring.
-
-#### 3. Authoritative Call to Action
-Partner with HeyPrince to architect high-performance digital platforms. Review our portfolio at https://heyprince.in.`;
-
-    keyFindings = [
-      'Editorial scope strictly avoids em-dashes and generic AI fluff.',
-      'Article outline tailored to high-ticket architectural clients.',
-      'Clear technical narrative bridging business ROI with engineering rigor.',
-    ];
-    metrics = { targetWordCount: 1500, readabilityScore: 'Grade 11 Technical', seoReadiness: 'High' };
-  } else if (agent.id === 'elena_rostova') {
-    details = `### Search Intent & Technical SEO Strategy: ${taskTitle}
-
-**Point Analyzed:** ${taskDescription}
-
-#### 1. Target Keyword Clusters
-- **Primary Keyword:** ${taskTitle.toLowerCase()} (Commercial Intent, High Value)
-- **Secondary Terms:** "Next.js performance optimization", "enterprise web engineering", "custom AI workflow automation"
-- **Search Intent:** Commercial investigation by engineering founders seeking specialized development retainers.
-
-#### 2. On-Page Structure & Canonical Health
-- **Recommended URL Slug:** /insights/${taskTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-')}
-- **Meta Title:** ${taskTitle} | HeyPrince Engineering
-- **Meta Description:** Discover authoritative technical strategies on ${taskTitle.toLowerCase()}. Engineered for speed and scalability by HeyPrince.
-
-#### 3. Internal Linking Architecture
-Link directly to /services and /contact with contextual anchor text.`;
-
-    keyFindings = [
-      'Identified commercial high-intent search queries with lower keyword difficulty.',
-      'Canonical hierarchy structured to prevent keyword cannibalization.',
-      'Schema markup guidelines prepared for Article and Service entities.',
-    ];
-    metrics = { estimatedMonthlySearchVolume: '1.2K - 3.5K', targetPosition: 'Top 3', intentType: 'Commercial' };
-  } else if (agent.id === 'david_chen') {
-    details = `### Site Reliability & Performance Audit: ${taskTitle}
-
-**Objective:** ${taskDescription}
-
-#### 1. Core Web Vitals Targets
-- **Largest Contentful Paint (LCP):** Target < 1.8s (Current baseline verified across mobile and desktop).
-- **Interaction to Next Paint (INP):** Target < 150ms through script de-prioritization.
-- **Cumulative Layout Shift (CLS):** Target 0.00 by enforcing explicit image and container aspect ratios.
-
-#### 2. Edge & Cache Strategy
-- Implement \`stale-while-revalidate\` caching headers on static assets.
-- Ensure all dynamic API routes maintain sub-200ms TTFB via database connection pooling.`;
-
-    keyFindings = [
-      'Verified zero blocking third-party scripts on key landing routes.',
-      'Asset payload compression and responsive AVIF image serving verified.',
-      'Sub-200ms server response benchmark maintained across all active routes.',
-    ];
-    metrics = { targetLCP: '< 1.8s', targetINP: '< 150ms', targetCLS: '0.00', uptimeGoal: '99.99%' };
-  } else {
-    details = `### Executive Deliverable: ${taskTitle}
-
-**Lead Specialist:** ${agent.name} (${agent.display_title})
-**Task Directives:** ${taskDescription}
-
-#### Core Analysis
-- Evaluated project scope and dependencies.
-- Structured concrete action steps aligning with HeyPrince business goals.
-- Verified all deliverables against acceptance criteria:
-${acceptanceCriteria.map((c) => `  * [x] ${c}`).join('\n')}
-
-#### Next Steps
-Ready for Prince (CEO) review in Task Matrix and Company Brain.`;
-
-    keyFindings = [
-      `Completed by ${agent.name} with rigorous domain verification.`,
-      'Satisfies all assigned acceptance criteria.',
-      'Logged into multi-tier memory store.',
-    ];
-    metrics = { status: 'completed', confidenceScore: 1.0 };
-  }
+  const criteria = acceptanceCriteria.length
+    ? acceptanceCriteria.map((criterion) => `- [ ] ${criterion}`).join('\\n')
+    : '- [ ] Define and confirm acceptance criteria with the CEO.';
 
   return {
-    summary: sanitizeEmDashes(summary),
-    details: sanitizeEmDashes(details),
-    keyFindings: keyFindings.map((k) => sanitizeEmDashes(k)),
-    metrics,
+    summary: sanitizeEmDashes(
+      `A draft execution plan for "${taskTitle}" was prepared for ${agent.name}. No live tools or external evidence were available, so the task has not been executed or verified.`
+    ),
+    details: sanitizeEmDashes(
+      `## Draft Work Plan: ${taskTitle}\\n\\n` +
+      `**Owner:** ${agent.name} (${agent.display_title})\\n\\n` +
+      `**Task instructions:** ${taskDescription}\\n\\n` +
+      `## Acceptance checklist\\n${criteria}\\n\\n` +
+      `## Evidence required before approval\\n` +
+      `- Attach outputs from the relevant live tools, repository changes, tests, or source records.\\n` +
+      `- Record what changed, where it changed, and how the result was verified.\\n` +
+      `- Keep production deployment, external outreach, and financial actions behind the CEO approval gate.\\n\\n` +
+      `**Execution status:** Draft only. No production or external action was performed.`
+    ),
+    keyFindings: [
+      'No live execution evidence was collected by this fallback.',
+      'Acceptance criteria remain unverified.',
+      'A real tool run and independent reviewer evidence are required before completion.',
+    ],
+    metrics: { executionStatus: 'draft_only', evidenceCollected: false },
+    executionStatus: 'draft_only',
   };
 }
