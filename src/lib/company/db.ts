@@ -1136,7 +1136,7 @@ export async function getArchivedCompanyHistory(limit = 100, offset = 0): Promis
              archived_at, archive_reason
       FROM chief_activity_logs WHERE archived_at IS NOT NULL
     ) archived
-    ORDER BY archived_at DESC
+    ORDER BY archived_at DESC, record_type ASC, id ASC
     LIMIT $1 OFFSET $2;`,
     [Math.max(1, Math.min(201, Math.floor(limit))), Math.max(0, Math.floor(offset))]
   );
