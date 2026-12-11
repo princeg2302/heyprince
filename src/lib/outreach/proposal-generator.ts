@@ -5,6 +5,7 @@ import { generateOutreachIdempotencyKey } from '../deduplication';
 import { createContentDraft, updateDraftContent } from '../chief-of-staff/db';
 import { ChiefContentDraft } from '../chief-of-staff/types';
 import { normalizeDomain } from '../deduplication';
+import { callAiBackend, isAiBackendEnabled } from '../ai-backend-client';
 
 export interface GenerateProposalResult {
   success: boolean;
@@ -68,6 +69,34 @@ export async function generateLeadProposal(
       preferredProvider
     );
 
+    // Python is the authoritative proposal-generation path. Fail visibly when
+    // the bridge is unavailable; do not silently generate a local fallback draft.
+    if (!isAiBackendEnabled()) {
+      return { success: false, error: 'Python proposal backend is required but AI_BACKEND_URL or AI_SERVICE_SECRET is missing.' };
+    }
+    const verifiedEvidence = [
+      audit ? `Audit: reachable=${audit.is_reachable}, HTTPS=${audit.has_https}, mobileFriendly=${audit.mobile_friendly}, contactPage=${audit.has_contact_page}, booking=${audit.has_booking_system}, ecommerce=${audit.has_ecommerce}, speedIndexMs=${audit.speed_index_ms}, technologies=${JSON.stringify(audit.detected_technologies || [])}, signals=${JSON.stringify(audit.signals || {})}` : '',
+      meta.ttfb ? `CRM-recorded TTFB: ${meta.ttfb}ms` : '',
+      aiRecord.evidence || '',
+      aiRecord.observed_digital_opportunity || '',
+    ].filter(Boolean).join('\\n');
+    if (verifiedEvidence.length < 20) {
+      return { success: false, error: 'No verified website audit evidence is available. Run a website audit before generating outreach.' };
+    }
+    const pythonResult = await callAiBackend('/api/v1/outreach/generate-proposal', {
+      company_name: business.name,
+      domain: canonical,
+      notes: verifiedEvidence,
+      contact_name: contacts[0]?.name || '',
+    });
+    if (!pythonResult.success || !pythonResult.data?.proposal) {
+      return { success: false, error: `Python proposal generation failed: ${pythonResult.error || 'No proposal returned'}` };
+    }
+    const pythonProposal = pythonResult.data.proposal as {
+      emailSubject: string; emailBody: string; whatsAppPitch: string;
+      recommendedService: string; evidenceUsed?: string[]; limitations?: string[];
+    };
+
     // 3. Evaluate Channels & Qualification
     const channelEval = evaluateLeadContactChannels({
       website_url: business.website_url,
@@ -115,15 +144,13 @@ export async function generateLeadProposal(
       98
     );
     const confidenceLevel = Math.round(calculatedScore * 0.95);
-    const recommendedService = aiRecord.recommended_service || 'Next.js Architecture & Speed Optimization';
+    const recommendedService = pythonProposal.recommendedService;
     const likelyNeeds = aiRecord.observed_digital_opportunity || 'Frontend modernization and performance optimization';
 
     // 6. Channel-Specific Pitch Copy
-    const emailSubject =
-      aiRecord.suggested_subject ||
-      `Quick technical optimization idea for ${business.name} (${canonical || 'your website'})`;
+    const emailSubject = pythonProposal.emailSubject;
 
-    let emailBody = aiRecord.personalized_draft;
+    let emailBody = pythonProposal.emailBody;
     if (!emailBody || emailBody.length < 50) {
       emailBody = `Hi ${targetRecipient} Team,\n\nI was analyzing web platforms in the ${business.industry || business.category || 'digital business'} space and spent some time reviewing ${canonical || 'your website'}.\n\nYour business has strong momentum, but I noticed a couple of technical bottlenecks that might be impacting customer conversion and Google rankings:\n`;
       for (const ev of evidenceList) {
@@ -132,7 +159,7 @@ export async function generateLeadProposal(
       emailBody += `\nI specialize in sub-second Next.js web applications, full-stack cloud engineering, and WordPress/WooCommerce speed optimization.\n\nWould you be open to a 2-minute video breakdown showing exactly where the performance gains are?\n\nBest regards,\nPrince\nSenior Full Stack Engineer & IT Consultant\nhttps://heyprince.in`;
     }
 
-    const whatsappPitch = `Hello ${targetRecipient} Team! 👋 I analyzed ${canonical || 'your website'} and found high-impact speed & booking improvements that could boost your conversions. Would you be open to a quick 2-min breakdown? — Prince (https://heyprince.in)`;
+    const whatsappPitch = pythonProposal.whatsAppPitch;
 
     // 7. Generate Idempotency Key
     const idempotencyKey = generateOutreachIdempotencyKey(
@@ -164,6 +191,9 @@ export async function generateLeadProposal(
       leadScore: calculatedScore,
       confidenceLevel,
       evidence: evidenceList,
+      pythonEvidenceUsed: pythonProposal.evidenceUsed || [],
+      pythonLimitations: pythonProposal.limitations || [],
+      executionSource: 'python',
       likelyNeeds,
       recommendedService,
       proposedNextAction:
