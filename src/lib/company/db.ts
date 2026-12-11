@@ -129,7 +129,7 @@ export async function createOrUpdateEmployee(emp: Partial<CompanyEmployee> & { i
       emp.bio || 'Autonomous specialist at HeyPrince.',
       emp.personality_archetype || 'Analytical & Rigorous',
       emp.system_prompt_overlay || `You are ${emp.name} at HeyPrince.`,
-      emp.model_preference || 'gemini-3.5-flash',
+      emp.model_preference || 'gpt-4o-mini',
       emp.status || 'idle',
       emp.current_activity || 'Available for assignment',
       JSON.stringify(emp.tool_permissions || { allowed_tools: [], requires_approval: ['publish_content'] }),

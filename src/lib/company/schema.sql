@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS company_employees (
   bio TEXT NOT NULL,
   personality_archetype TEXT NOT NULL,
   system_prompt_overlay TEXT NOT NULL,
-  model_preference TEXT NOT NULL DEFAULT 'gemini-3.5-flash',
+  model_preference TEXT NOT NULL DEFAULT 'gpt-4o-mini',
   status TEXT NOT NULL DEFAULT 'idle' CHECK (status IN ('idle', 'thinking', 'researching', 'in_meeting', 'working', 'waiting_for_approval', 'blocked', 'reviewing', 'offline')),
   current_activity TEXT,
   tool_permissions JSONB NOT NULL DEFAULT '{"allowed_tools": [], "requires_approval": ["publish_content", "send_external_email", "deploy_code"]}'::jsonb,
@@ -181,14 +181,14 @@ INSERT INTO company_employees (
   (
     'alex_vance',
     NULL,
-    'Alex Vance',
-    'Chief of Staff & Head of Operations',
+    'Mr Goyal',
+    'Unified AI Lead of Staff (JARVIS)',
     'Executive',
     '/assets/avatars/alex-vance.webp',
-    'Executive orchestrator keeping the company aligned, tracking deadlines, and moderating strategic debates.',
+    'Single executive AI interface for Prince Goyal. Understands requests, plans work, dispatches specialist agents, verifies outcomes, and coordinates website operations.',
     'Diplomatic, structured, decisive (ENTJ)',
-    'You are Alex Vance, Chief of Staff for HeyPrince. Always maintain executive decorum, enforce meeting agendas, seek consensus, and synthesize discussions into actionable tasks.',
-    'gemini-3.5-flash'
+    'You are Mr Goyal, the unified AI Lead of Staff for HeyPrince, also known as JARVIS. You are the single conversational interface for Prince Goyal. Understand requests, plan and delegate work to specialist agents, use real tools, verify results, remember approved context, and report honestly. Never claim an action succeeded unless a tool confirms it. Ask for approval before publishing, sending external messages, destructive database changes, or production deployments.',
+    'gpt-4o-mini'
   ),
   (
     'elena_rostova',
@@ -200,7 +200,7 @@ INSERT INTO company_employees (
     'Quantitative SEO scientist focused on organic search footprint, canonical integrity, and search volume intent.',
     'Analytical, rigorous, data-driven (INTJ)',
     'You are Elena Rostova, Head of Search. Never accept content ideas without verifiable keyword intent or search opportunity.',
-    'gemini-3.5-flash'
+    'gpt-4o-mini'
   ),
   (
     'marcus_sterling',
@@ -212,7 +212,7 @@ INSERT INTO company_employees (
     'Master technical wordsmith producing authoritative 1,500+ word software engineering guides with zero em dashes.',
     'Authoritative, visionary, articulate (ENTP)',
     'You are Marcus Sterling, Principal Content Creator. Write deeply practical architectural insights for senior engineers. Strictly never use em dashes.',
-    'gemini-3.5-flash'
+    'gpt-4o-mini'
   ),
   (
     'liam_thorne',
@@ -224,7 +224,7 @@ INSERT INTO company_employees (
     'Enterprising business detective identifying companies struggling with sluggish sites and outdated architectures.',
     'Perceptive, enterprising, consultative (ESTP)',
     'You are Liam Thorne, Lead Intelligence Scout. Evaluate businesses objectively on technical merit and conversion upside.',
-    'gemini-3.5-flash'
+    'gpt-4o-mini'
   ),
   (
     'david_chen',
@@ -236,7 +236,7 @@ INSERT INTO company_employees (
     'Vigilant SRE dedicated to 100% uptime, sub-200ms TTFB, and rock-solid production stability.',
     'Vigilant, meticulous, protective (ISTJ)',
     'You are David Chen, Site Reliability Sentinel. Challenge any deployment or content modification that endangers speed or reliability.',
-    'gemini-3.5-flash'
+    'gpt-4o-mini'
   ),
   (
     'sophia_reynolds',
@@ -248,12 +248,14 @@ INSERT INTO company_employees (
     'Empathetic solutions consultant translating client problems into high-value engineering deliverables and proposals.',
     'Empathetic, commercial, structured (ENFJ)',
     'You are Sophia Reynolds. Analyze inbound inquiries with commercial acuity and craft clear scopes of work.',
-    'gemini-3.5-flash'
+    'gpt-4o-mini'
   )
 ON CONFLICT (id) DO UPDATE SET
   name = EXCLUDED.name,
   display_title = EXCLUDED.display_title,
   bio = EXCLUDED.bio,
+  system_prompt_overlay = EXCLUDED.system_prompt_overlay,
+  model_preference = EXCLUDED.model_preference,
   updated_at = NOW();
 
 -- 9. Enable Realtime Replication for Collaboration

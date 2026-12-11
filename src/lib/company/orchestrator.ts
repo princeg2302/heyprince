@@ -214,107 +214,91 @@ export async function finishAndSynthesizeDiscussion(discussionId: string): Promi
   proposalId?: string;
 }> {
   const discussion = await getDiscussionById(discussionId);
-  if (!discussion) {
-    throw new Error(`Discussion ${discussionId} not found`);
-  }
+  if (!discussion) throw new Error(`Discussion ${discussionId} not found`);
 
   const messages = await getDiscussionMessages(discussionId);
-  const summaryText = `Meeting on "${discussion.title}" concluded with cross-departmental consensus. The team agreed on a verified execution roadmap.`;
+  const employees = await getAllEmployees();
+  const moderator = employees.find((employee) => employee.id === MODERATOR_ID);
+  if (!moderator) throw new Error('Mr Goyal employee record is missing.');
 
-  // Determine proposal recommendation based on room & substance
-  let recommendedAction: DiscussionConclusion['recommendedAction'] = 'internal_task';
-  let proposalType: CompanyProposal['proposal_type'] = 'site_modification';
+  const transcript = messages
+    .map((message) => `${message.sender_name || message.sender_id} (${message.message_type}): ${message.content}`)
+    .join('\n');
 
-  const isTrivial =
-    /^(hello|hi|hey|test|introduction|intro)$/i.test(discussion.title.trim()) ||
-    /^(hello|hi|hey|test)$/i.test(discussion.objective.trim());
+  // Synthesis is generated from the actual transcript. A discussion is not
+  // treated as consensus merely because it reached its turn/token limit.
+  const synthesis = await generateAgentTurnResponse({
+    speaker: moderator,
+    discussionTitle: discussion.title,
+    discussionObjective: discussion.objective,
+    recentTranscript: transcript,
+    isModerator: true,
+    isConcludingTurn: true,
+    historicalMemories: '',
+  });
 
-  if (!isTrivial) {
-    if (discussion.room_id === 'innovation_lab' || discussion.title.toLowerCase().includes('article')) {
-      recommendedAction = 'publish_content';
-      proposalType = 'publish_content';
-    } else if (discussion.room_id === 'growth_sales' || discussion.title.toLowerCase().includes('lead')) {
-      recommendedAction = 'outreach_campaign';
-      proposalType = 'outreach_campaign';
-    } else if (discussion.room_id === 'dev_room' || discussion.title.toLowerCase().includes('cwv') || discussion.title.toLowerCase().includes('speed')) {
-      recommendedAction = 'site_modification';
-      proposalType = 'site_modification';
-    }
-  }
-
+  const hasExplicitProposal = messages.some((message) => message.message_type === 'proposal');
+  const summary = sanitizeEmDashes(synthesis.content.trim());
   const conclusion: DiscussionConclusion = {
-    summary: summaryText,
-    recommendedAction,
-    actionTitle: `Execute Initiative: ${discussion.title}`,
-    businessJustification: `Strategic initiative developed collaboratively in ${discussion.room_id} with measurable ROI.`,
-    assignedTo: discussion.participant_ids.find((p) => p !== MODERATOR_ID) || 'alex_vance',
+    summary,
+    recommendedAction: hasExplicitProposal ? 'internal_task' : 'dismiss',
+    actionTitle: hasExplicitProposal
+      ? `Review proposed next step: ${discussion.title}`
+      : `Discussion summary: ${discussion.title}`,
+    businessJustification: hasExplicitProposal
+      ? 'A participant explicitly marked a message as a proposal. The proposal still requires a separately defined task and CEO review.'
+      : 'No explicit proposal was recorded in the discussion transcript; no execution action has been inferred.',
+    assignedTo: MODERATOR_ID,
     actionPayload: {
       discussionId,
       room: discussion.room_id,
       title: discussion.title,
       objective: discussion.objective,
+      explicitProposalRecorded: hasExplicitProposal,
+      synthesisEvidence: {
+        messageCount: messages.length,
+        messageIds: messages.map((message) => message.id),
+        generatedAt: new Date().toISOString(),
+      },
     },
   };
 
-  // Conclude discussion in DB (also releases employees back to idle)
   await concludeDiscussion(discussionId, conclusion);
-
-  // Post summary statement from Alex Vance
   await insertCompanyMessage({
     discussionId,
     senderId: MODERATOR_ID,
     messageType: 'summary',
-    content: `MEETING ADJOURNED: ${summaryText} Action item queued for executive review.`,
+    content: summary,
+    evidence: {
+      source: 'discussion_transcript',
+      messageCount: messages.length,
+      explicitProposalRecorded: hasExplicitProposal,
+    },
     tokensUsed: 40,
   });
 
-  // Record consensus to persistent company memory
+  // Do not store an invented "consensus" as durable company memory.
   try {
     await recordCompanyMemory({
-      scope: 'company',
-      category: 'decision',
-      insight: `Executive consensus reached on "${discussion.title}": ${conclusion.actionTitle}`,
+      scope: 'meeting',
+      category: 'learning',
+      insight: `Discussion summary for "${discussion.title}": ${summary}`,
       discussionId,
       department: 'Executive',
       metadata: {
         room: discussion.room_id,
-        recommendedAction,
-        assignedTo: conclusion.assignedTo,
+        explicitProposalRecorded: hasExplicitProposal,
+        messageCount: messages.length,
       },
-      confidenceScore: 0.95,
+      confidenceScore: 0.7,
     });
   } catch (memErr) {
-    console.warn('[Orchestrator] Memory persist warning:', memErr);
+    console.warn('[Orchestrator] Meeting summary memory warning:', memErr);
   }
 
-  // Create CEO Action Proposal if action requires CEO approval
-  let proposalId: string | undefined;
-  if (['publish_content', 'outreach_campaign', 'site_modification', 'new_agent_activation'].includes(recommendedAction)) {
-    const prop = await createProposal({
-      discussionId,
-      sponsoredBy: conclusion.assignedTo,
-      title: conclusion.actionTitle,
-      proposalType,
-      businessJustification: conclusion.businessJustification,
-      actionPayload: conclusion.actionPayload || {},
-      estimatedCostUsd: 0,
-    });
-    proposalId = prop.id;
-
-    // Trigger iPhone Web Push alert to Prince (CEO)
-    try {
-      await sendPushToAllAdmins({
-        title: '💼 Alex Vance: New CEO Proposal',
-        body: `"${conclusion.actionTitle}" requires your approval.`,
-        url: `/admin/company?tab=proposals&proposalId=${proposalId}`,
-        draftId: proposalId,
-      });
-    } catch (pushErr) {
-      console.warn('[Orchestrator] Push alert notice:', pushErr);
-    }
-  }
-
-  return { conclusion, proposalId };
+  // Creating an executable proposal requires a structured action payload and
+  // explicit CEO review. A free-form meeting title is never enough.
+  return { conclusion };
 }
 
 // ============================================================================
@@ -444,12 +428,11 @@ export async function executeApprovedProposal(proposalId: string): Promise<{
       };
     }
 
-    // Default execution
-    await markProposalExecuted(proposalId);
+    // Unknown proposal types must never be marked executed without a real adapter.
     return {
-      success: true,
-      message: `Proposal "${proposal.title}" executed successfully.`,
-      result: payload,
+      success: false,
+      message: `Proposal "${proposal.title}" was not executed: no adapter is registered for type "${proposal.proposal_type}".`,
+      error: 'PROPOSAL_EXECUTOR_NOT_CONFIGURED',
     };
   } catch (err: any) {
     return {
@@ -481,7 +464,9 @@ export async function processCompanyTask(taskId: string): Promise<{
   const agent = await getEmployeeById(task.assigned_to);
 
   // 3. Generate authentic, specialized deliverable
-  const deliverable = await generateTaskExecutionDeliverable({
+  let deliverable: Awaited<ReturnType<typeof generateTaskExecutionDeliverable>>;
+  try {
+    deliverable = await generateTaskExecutionDeliverable({
     agent: agent || {
       id: task.assigned_to,
       legacy_agent_id: null,
@@ -504,6 +489,26 @@ export async function processCompanyTask(taskId: string): Promise<{
     taskDescription: task.description,
     acceptanceCriteria: task.acceptance_criteria || [],
   });
+  } catch (executionError: any) {
+    const reason = executionError?.message || 'Unknown task execution error';
+    const failedOutput = {
+      executionStatus: 'failed',
+      evidenceCollected: false,
+      failure: reason,
+      failedAt: new Date().toISOString(),
+    };
+    const failedTask = await updateTaskStatus(
+      taskId,
+      'failed',
+      failedOutput,
+      `Execution failed before a deliverable was produced: ${reason}`
+    );
+    return {
+      success: false,
+      task: failedTask,
+      message: `Task execution failed: ${reason}`,
+    };
+  }
 
   const outputResult: Record<string, any> = {
     generatedAt: new Date().toISOString(),
@@ -566,7 +571,7 @@ export async function processCompanyTask(taskId: string): Promise<{
       const updateContent = sanitizeEmDashes(
         `Task Ready for Independent Review: I prepared the deliverable for "${task.title}".\n\n` +
         `Executive Summary:\n${deliverable.summary}\n\n` +
-        `Key Deliverables & Findings:\n${deliverable.keyFindings.map((k) => `• ${k}`).join('\n')}\n\n` +
+        `Key Deliverables & Findings:\n${deliverable.keyFindings.map((k: string) => `• ${k}`).join('\n')}\n\n` +
         `The deliverable is awaiting independent reviewer verification before completion.`
       );
 
@@ -595,7 +600,7 @@ export async function processCompanyTask(taskId: string): Promise<{
 }
 
 // ============================================================================
-// 5. Send CEO Directive (Prince speaking into the room)
+// 5. Send CEO Directive through the single Mr Goyal front door
 // ============================================================================
 
 export async function sendCeoDirective(params: {
@@ -605,70 +610,48 @@ export async function sendCeoDirective(params: {
   success: boolean;
   ceoMessage: CompanyMessage;
   agentResponse?: CompanyMessage;
-  additionalResponses?: CompanyMessage[];
+  additionalResponses: CompanyMessage[];
 }> {
-  const allEmployees = await getAllEmployees();
-  const routing = classifyAndRouteCeoMessage(params.directive, allEmployees);
+  const directive = params.directive.trim();
+  if (!directive) throw new Error('CEO directive cannot be empty.');
 
+  const allEmployees = await getAllEmployees();
+  const routing = classifyAndRouteCeoMessage(directive, allEmployees);
   const ceoMessage = await insertCompanyMessage({
     discussionId: params.discussionId,
     senderId: 'prince_ceo',
     messageType: 'statement',
-    content: sanitizeEmDashes(params.directive.trim()),
+    content: sanitizeEmDashes(directive),
     tokensUsed: 10,
   });
 
-  // 1. Primary response (e.g. Alex Vance or targeted specialist)
-  const advance = await advanceDiscussionTurn(params.discussionId, {
-    forcedSpeakerId: routing.primaryResponderId,
-    ceoDirective: params.directive.trim(),
-  });
-
-  const additionalResponses: CompanyMessage[] = [];
-
-  // 2. Supporting specialist 1 immediately responds with domain perspective
-  if (routing.supportingParticipantIds.length > 0) {
-    const spec1 = routing.supportingParticipantIds[0];
-    if (spec1 !== routing.primaryResponderId) {
-      try {
-        const spec1Advance = await advanceDiscussionTurn(params.discussionId, {
-          forcedSpeakerId: spec1,
-          ceoDirective: params.directive.trim(),
-        });
-        if (spec1Advance.message) {
-          additionalResponses.push(spec1Advance.message);
-        }
-      } catch (err) {
-        console.warn('[Orchestrator] Supporting specialist 1 warning:', err);
-      }
-    }
+  // One conversational front door: Mr Goyal owns the response.
+  // Specialist selection is planning context, not a reason to emit several
+  // near-identical persona messages into the user's chat.
+  if (!allEmployees.some((employee) => employee.id === MODERATOR_ID)) {
+    throw new Error('Mr Goyal employee record is missing.');
   }
 
-  // 3. Supporting specialist 2 chimes in with feedback or operational detail
-  if (routing.supportingParticipantIds.length > 1) {
-    const spec2 = routing.supportingParticipantIds[1];
-    if (
-      spec2 !== routing.primaryResponderId &&
-      !additionalResponses.some((r) => r.sender_id === spec2)
-    ) {
-      try {
-        const spec2Advance = await advanceDiscussionTurn(params.discussionId, {
-          forcedSpeakerId: spec2,
-          ceoDirective: params.directive.trim(),
-        });
-        if (spec2Advance.message) {
-          additionalResponses.push(spec2Advance.message);
-        }
-      } catch (err) {
-        console.warn('[Orchestrator] Supporting specialist 2 warning:', err);
-      }
-    }
+  const advance = await advanceDiscussionTurn(params.discussionId, {
+    forcedSpeakerId: MODERATOR_ID,
+    ceoDirective: [
+      directive,
+      '',
+      'Internal routing context (use to delegate or choose relevant verified tools, do not expose as boilerplate):',
+      routing.strategicContext,
+      `Suggested specialist: ${routing.primaryResponderId}`,
+      `Suggested action: ${routing.suggestedAction || 'answer_directly'}`,
+    ].join('\n'),
+  });
+
+  if (!advance.success || !advance.message) {
+    throw new Error(advance.error || 'Mr Goyal could not complete the response.');
   }
 
   return {
     success: true,
     ceoMessage,
     agentResponse: advance.message,
-    additionalResponses,
+    additionalResponses: [],
   };
 }
