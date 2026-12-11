@@ -428,12 +428,11 @@ export async function executeApprovedProposal(proposalId: string): Promise<{
       };
     }
 
-    // Default execution
-    await markProposalExecuted(proposalId);
+    // Unknown proposal types must never be marked executed without a real adapter.
     return {
-      success: true,
-      message: `Proposal "${proposal.title}" executed successfully.`,
-      result: payload,
+      success: false,
+      message: `Proposal "${proposal.title}" was not executed: no adapter is registered for type "${proposal.proposal_type}".`,
+      error: 'PROPOSAL_EXECUTOR_NOT_CONFIGURED',
     };
   } catch (err: any) {
     return {
