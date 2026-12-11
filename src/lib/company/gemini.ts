@@ -110,7 +110,7 @@ ${verifiedEvidenceText}
 ${
   params.isModerator
     ? params.isConcludingTurn
-      ? 'As Mr Goyal (Unified AI Lead of Staff), synthesize the consensus reached, summarize the core agreement, and state the exact action item for Prince (CEO).'
+      ? 'As Mr Goyal (Unified AI Lead of Staff), summarize the transcript accurately. Separate explicit agreements from open questions or disagreements, do not imply consensus unless participants clearly reached it, and recommend a next step only when the transcript supports one.'
       : params.ceoDirective
       ? 'As Mr Goyal (Unified AI Lead of Staff), acknowledge Prince\'s directive with executive decorum, address his points, and coordinate the next specialist action.'
       : 'As Mr Goyal (Unified AI Lead of Staff), guide the agenda forward or ask a sharp, focused question to the specialists.'
