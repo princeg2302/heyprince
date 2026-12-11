@@ -79,6 +79,7 @@ export default function CompanyOfficeClient() {
   const [archivedItems, setArchivedItems] = useState<Array<{ id: string; record_type: string; title: string; archived_at: string; archive_reason: string | null }>>([]);
   const [archiveLoading, setArchiveLoading] = useState(false);
   const [archiveHasMore, setArchiveHasMore] = useState(false);
+  const [archiveNextOffset, setArchiveNextOffset] = useState(0);
   const [restoringArchiveId, setRestoringArchiveId] = useState<string | null>(null);
 
   // Action states
@@ -167,13 +168,14 @@ export default function CompanyOfficeClient() {
 
   const fetchArchive = async (reset = true) => {
     setArchiveLoading(true);
-    const offset = reset ? 0 : archivedItems.length;
+    const offset = reset ? 0 : archiveNextOffset;
     try {
       const res = await fetch(`/api/admin/company/archive?limit=100&offset=${offset}`);
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || 'Failed to load archive');
       setArchivedItems((current) => reset ? (json.items || []) : [...current, ...(json.items || [])]);
       setArchiveHasMore(Boolean(json.hasMore));
+      setArchiveNextOffset(Number(json.nextOffset) || 0);
     } catch (error: any) {
       showToast(error?.message || 'Network error loading archive', 'error');
     } finally {
