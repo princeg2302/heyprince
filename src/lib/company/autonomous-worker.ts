@@ -4,7 +4,6 @@ import {
   getCompanyTasks,
   updateEmployeeStatus,
   getLatestDiscussionForRoom,
-  createDiscussion,
 } from './db';
 import {
   auditLiveWebsiteLatency,
@@ -174,43 +173,9 @@ export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport
         }
       }
     } else {
-      const AGENDAS = [
-        {
-          title: 'Daily 9:00 AM All-Hands Synchronization: Revenue, Blockers & Production Priorities',
-          objective: 'Synchronize daily cross-departmental focus between SEO, engineering latency, tech content publication, and client lead pipeline.',
-        },
-        {
-          title: 'High-Intent Commercial Keyword Expansion & Organic Inbound Acquisition',
-          objective: 'Elena Rostova and Liam Thorne collaborate to capture high-value organic searches for Next.js, AI automation, and IT consulting.',
-        },
-        {
-          title: 'Core Web Vitals & Sub-250ms Mobile TTFB Architecture',
-          objective: 'David Chen leads technical audit on server-side query latency, Redis caching, and edge routing performance.',
-        },
-        {
-          title: 'Emerging AI Architecture & Production Engineering Thought Leadership',
-          objective: 'Marcus Sterling presents deep-dive technical insights for CEO review and LinkedIn distribution.',
-        },
-      ];
-
-      const chosenAgenda = AGENDAS[Math.floor(Math.random() * AGENDAS.length)];
-      const newDisc = await createDiscussion({
-        roomId: 'company_hq',
-        title: chosenAgenda.title,
-        objective: chosenAgenda.objective,
-        moderatorId: 'alex_vance',
-        participantIds: ['alex_vance', 'elena_rostova', 'marcus_sterling', 'liam_thorne', 'david_chen', 'sophia_reynolds'],
-        tokenBudget: 50000,
-        maxTurns: 8,
-      });
-
-      await advanceDiscussionTurn(newDisc.id, { forcedSpeakerId: 'alex_vance' });
-      actionsTaken.push({
-        type: 'discussion_initiated',
-        title: `Initiated All-Hands Agenda: ${chosenAgenda.title}`,
-        department: 'Executive',
-        details: { discussionId: newDisc.id, kickoffBy: 'alex_vance' },
-      });
+      // Do not manufacture recurring meetings. A new discussion must be opened
+      // from a concrete, deduplicated opportunity or an explicit CEO request.
+      console.info('[AutonomousWorker] No active discussion. No evidence-backed agenda is queued; skipping meeting creation.');
     }
   } catch (discErr) {
     console.warn('[AutonomousWorker] Discussion engine warning:', discErr);
