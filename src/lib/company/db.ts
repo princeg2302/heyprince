@@ -168,31 +168,14 @@ export async function getRoomById(id: string): Promise<CompanyRoom | null> {
 export async function getLatestDiscussionForRoom(roomId: string): Promise<CompanyDiscussion | null> {
   const targetRoom = roomId || 'company_hq';
   const rows = await query<CompanyDiscussion>(
-    `SELECT * FROM company_discussions WHERE room_id = $1 AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1;`,
+    `SELECT * FROM company_discussions
+     WHERE room_id = $1 AND archived_at IS NULL
+     ORDER BY created_at DESC LIMIT 1;`,
     [targetRoom]
   );
-  if (rows[0]) return rows[0];
-
-  // If company_hq has no discussion yet, initialize the primary unified discussion
-  if (targetRoom === 'company_hq') {
-    const newDisc = await query<CompanyDiscussion>(`
-      INSERT INTO company_discussions (
-        room_id, title, objective, moderator_id, participant_ids, status, token_budget, max_turns
-      ) VALUES (
-        'company_hq',
-        'HeyPrince Autonomous AI Company Floor',
-        'Continuous all-hands collaboration, strategic growth, technical execution, and CEO directives',
-        'alex_vance',
-        ARRAY['alex_vance', 'elena_rostova', 'marcus_sterling', 'liam_thorne', 'david_chen', 'sophia_reynolds'],
-        'in_progress',
-        50000,
-        0
-      ) RETURNING *;
-    `);
-    return newDisc[0] || null;
-  }
-
-  return null;
+  // Reads must stay side-effect free. Discussions are created only by an
+  // explicit CEO/admin request or a separately verified opportunity workflow.
+  return rows[0] || null;
 }
 
 // ============================================================================
