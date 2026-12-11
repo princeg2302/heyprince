@@ -16,6 +16,7 @@ import {
   finishAndSynthesizeDiscussion,
 } from './orchestrator';
 import { recordCompanyMemory } from './memory';
+import { withAdvisoryLock } from '@/lib/outreach/db';
 
 export interface AutonomousCycleReport {
   timestamp: string;
@@ -55,7 +56,7 @@ export async function triggerOpportunisticAutonomousCycle(minIntervalMs = 10 * 6
   }
 }
 
-export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport> {
+async function runAutonomousCompanyCycleUnlocked(): Promise<AutonomousCycleReport> {
   const timestamp = new Date().toISOString();
   const actionsTaken: AutonomousCycleReport['actionsTaken'] = [];
 
@@ -236,4 +237,27 @@ export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport
     actionsTaken,
     summary,
   };
+}
+
+
+/**
+ * Durable cross-instance lock. PostgreSQL advisory locks prevent overlapping
+ * cron/manual invocations across separate Vercel serverless instances.
+ */
+export async function runAutonomousCompanyCycle(): Promise<AutonomousCycleReport> {
+  const locked = await withAdvisoryLock(724202611, runAutonomousCompanyCycleUnlocked);
+  if (!locked.acquired || !locked.result) {
+    const timestamp = new Date().toISOString();
+    return {
+      timestamp,
+      auditsExecuted: {
+        websiteLatency: { averageMs: 0, slowRoutes: 0 },
+        seoAudit: { audited: 0, missingMeta: 0 },
+        leadAudit: { totalBusinesses: 0 },
+      },
+      actionsTaken: [],
+      summary: 'Skipped: another autonomous workforce cycle already holds the database lock.',
+    };
+  }
+  return locked.result;
 }
