@@ -199,14 +199,12 @@ async function runTestSuite() {
     const geminiPath = path.resolve(dirname, '../lib/company/gemini.ts');
     const geminiCode = fs.readFileSync(geminiPath, 'utf8');
 
-    // Verify Hindi handling
-    if (!geminiCode.includes('Haan Prince!') || !geminiCode.includes('Namaste Prince!')) {
-      throw new Error('Hindi inquiry fallback missing authentic bilingual responses');
+    // Chat must be model-generated, not backed by canned persona fallback strings.
+    if (!geminiCode.includes('executeAICompletion') || !geminiCode.includes('Mr Goyal AI chat could not get a valid response')) {
+      throw new Error('Primary chat must use OpenAI and surface provider failures explicitly');
     }
-
-    // Verify Greetings handling (no meeting simulator template)
-    if (!geminiCode.includes('Good day Prince. Alex Vance here, Chief of Staff.')) {
-      throw new Error('Greeting handler missing natural executive greeting');
+    if (geminiCode.includes('Good day Prince. Alex Vance here, Chief of Staff.') || geminiCode.includes('Haan Prince!')) {
+      throw new Error('Obsolete canned persona fallback text must not remain in the primary chat module');
     }
 
     // Verify Zero Em-Dash enforcement
