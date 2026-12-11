@@ -16,7 +16,7 @@ import {
   finishAndSynthesizeDiscussion,
 } from './orchestrator';
 import { recordCompanyMemory } from './memory';
-import { withAdvisoryLock } from '@/lib/outreach/db';
+import { withWorkerLease } from '@/lib/outreach/db';
 
 export interface AutonomousCycleReport {
   timestamp: string;
