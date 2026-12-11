@@ -183,12 +183,10 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
     durationMs
   );
 
-  // Alex's autonomous workforce cycle updates its own stats inside runAutonomousCompanyCycle.
-  // Avoid incrementing the same cycle a second time in this shared orchestrator.
-  if (taskSuccess && normalizedAgentId !== 'alex_vance') {
-    const itemsProduced =
-      taskResult?.itemsProduced ||
-      (normalizedAgentId === 'alex_vance' ? 1 : taskResult?.recommendations?.length || 1);
+  // Alex's workforce cycle and Lead Scout discovery update their own success stats.
+  // Keep failure accounting here: both workers can throw before their success-stat sync.
+  if (taskSuccess && normalizedAgentId !== 'alex_vance' && normalizedAgentId !== 'lead_scout') {
+    const itemsProduced = taskResult?.itemsProduced || taskResult?.recommendations?.length || 1;
     const tokens = taskResult?.tokensUsed || 350;
     try {
       await updateAgentExecutionTime(agent.id, new Date());
@@ -196,7 +194,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
     } catch (statErr) {
       console.warn('[Chief Orchestrator] Failed updating agent stats:', statErr);
     }
-  } else if (!taskSuccess && normalizedAgentId !== 'alex_vance') {
+  } else if (!taskSuccess) {
     try {
       await incrementAgentStats(agent.id, false, 0, 0);
     } catch (statErr) {
