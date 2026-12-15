@@ -251,7 +251,7 @@ class LLMRouter:
             settings.GEMINI_PROJECT_ID_1 == settings.GEMINI_PROJECT_ID_2
         )
 
-        if backup_key and not project_quota_exhausted and not (same_project and "quota" in str(provider_errors).lower()):
+        if backup_key and not (same_project and project_quota_exhausted):
             for active_model in candidate_models:
                 try:
                     logger.info(f"[LLMRouter] Priority 2: Dispatching to Gemini Backup ({active_model}).")
@@ -287,8 +287,8 @@ class LLMRouter:
                     logger.warning(f"[LLMRouter] Gemini Backup ({active_model}) exception: {e}")
                     provider_errors.append(f"Gemini Backup: {e}")
                     break
-        elif project_quota_exhausted:
-            logger.info("[LLMRouter] Skipping Gemini Backup because project-level quota was exhausted on Primary.")
+        elif backup_key and same_project and project_quota_exhausted:
+            logger.info("[LLMRouter] Skipping Gemini Backup because both keys are configured for the same project and its project-level quota is exhausted.")
 
         # ----------------------------------------------------------------------
         # PRIORITY 3: OpenAI Fallback (OPENAI_API_KEY)
