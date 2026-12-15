@@ -279,7 +279,9 @@ class LLMRouter:
                     provider_errors.append(f"Gemini Backup ({active_model}): {ge}")
                     if ge.category == "invalid_request":
                         raise ValueError(f"Malformed request rejected by provider: {ge}")
-                    elif ge.category == "quota_exhausted":
+                    elif ge.category in ("quota_exhausted", "server_error", "timeout", "connection_error"):
+                        # A transient failure on one Gemini model should not prevent
+                        # the backup key from trying the remaining candidate models.
                         continue
                     else:
                         break
