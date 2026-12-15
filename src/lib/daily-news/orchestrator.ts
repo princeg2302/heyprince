@@ -459,15 +459,20 @@ export async function executeDailyNewsAutomation(params?: {
 
     // Section illustrations are supplementary; they cannot replace the Python cover.
     let generatedSectionImages: any[] = [];
-    try {
-      const blogImages = await generateDailyBlogImages(
-        generated.title,
-        generated.categoryName,
-        generated.sections
-      );
-      generatedSectionImages = blogImages?.sectionImages || [];
-    } catch (imgErr) {
-      console.warn('[orchestrator] Section illustration warning:', imgErr);
+    // Preview requests run inside a 60s Vercel function. The Python response
+    // already includes its verified cover image; skip optional multi-image
+    // illustration jobs in preview so the request can return before timeout.
+    if (triggerType !== 'preview') {
+      try {
+        const blogImages = await generateDailyBlogImages(
+          generated.title,
+          generated.categoryName,
+          generated.sections
+        );
+        generatedSectionImages = blogImages?.sectionImages || [];
+      } catch (imgErr) {
+        console.warn('[orchestrator] Section illustration warning:', imgErr);
+      }
     }
 
     // Format section paragraphs to include section illustrations
