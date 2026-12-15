@@ -19,7 +19,9 @@ export async function POST(request: NextRequest) {
       customTopic: body?.customTopic,
     });
 
-    return NextResponse.json(result);
+    // A failed orchestration is an API failure, not a successful HTTP 200.
+    // This lets the dashboard show the real provider/backend error immediately.
+    return NextResponse.json(result, { status: result.success ? 200 : 502 });
   } catch (err: any) {
     console.error('[DailyNewsPreviewAPI] Error:', err);
     return NextResponse.json(

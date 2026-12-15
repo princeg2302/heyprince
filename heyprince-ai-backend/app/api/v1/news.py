@@ -29,10 +29,19 @@ async def generate_news_article(
 ):
     """Generate an article and a topic-specific cover; never return placeholder media."""
     logger.info("[API:News] Generating article for %r", req.title)
-    article = await generate_daily_post(
-        [{"title": req.title, "source": req.source_url or "Provided research", "summary": req.source_summary or ""}],
-        custom_topic=req.title,
-    )
+    try:
+        article = await generate_daily_post(
+            [{"title": req.title, "source": req.source_url or "Provided research", "summary": req.source_summary or ""}],
+            custom_topic=req.title,
+        )
+    except Exception as exc:
+        # Provider outages and exhausted API credits must return a bounded,
+        # actionable response instead of an unhandled ASGI exception.
+        logger.exception("[API:News] AI provider generation failed")
+        raise HTTPException(
+            status_code=503,
+            detail="AI generation is temporarily unavailable: configured providers failed. Check Gemini availability and OpenAI API billing/credits.",
+        ) from exc
     if not article.get("title") or not article.get("sections"):
         raise HTTPException(status_code=502, detail="Content provider returned an incomplete article")
 
