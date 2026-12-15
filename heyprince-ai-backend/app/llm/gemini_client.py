@@ -51,7 +51,8 @@ class GeminiClient:
                 if not active_model:
                     continue
                 try:
-                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent?key={active_key}"
+                    url = f"https://generativelanguage.googleapis.com/v1beta/models/{active_model}:generateContent"
+                    headers = {"x-goog-api-key": active_key}
                     
                     contents = []
                     if system:
@@ -71,7 +72,7 @@ class GeminiClient:
                     if "max_tokens" in kwargs:
                         payload["generationConfig"]["maxOutputTokens"] = kwargs["max_tokens"]
 
-                    res = await client.post(url, json=payload)
+                    res = await client.post(url, json=payload, headers=headers)
                     
                     if res.status_code == 200:
                         data = res.json()
