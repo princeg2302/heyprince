@@ -1,14 +1,31 @@
 import json
 import logging
+import re
 import uuid
 from typing import Any, Dict, Optional
 
 from app.agents.base import BaseAgent
 from app.core.database import db
+from app.llm.router import route_llm_request
+from app.llm.sanitizer import sanitize_ai_output
 from app.pipeline.content_generator import generate_daily_post
 from app.pipeline.image_generator import generate_cover_image
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_generated_json(raw_text: str) -> Dict[str, Any]:
+    cleaned = sanitize_ai_output(raw_text or "").strip()
+    if cleaned.startswith("```json"):
+        cleaned = cleaned[7:]
+    elif cleaned.startswith("```"):
+        cleaned = cleaned[3:]
+    if cleaned.endswith("```"):
+        cleaned = cleaned[:-3]
+    data = json.loads(cleaned.strip())
+    if not isinstance(data, dict):
+        raise ValueError("AI response must be a JSON object")
+    return data
 
 
 class ContentResearcherAgent(BaseAgent):
@@ -32,34 +49,66 @@ class ContentResearcherAgent(BaseAgent):
         )
 
         if content_type == "service_page":
-            service_proposals = [
-                {
-                    "title": "Headless Shopify & Next.js Storefront Engineering",
-                    "tagline": "Accelerate eCommerce conversion rates with sub-300ms mobile product and collection page speeds.",
-                    "category": "Headless eCommerce",
-                    "slug": "headless-shopify-nextjs",
-                    "deliverables": [
-                        "Next.js 15 App Router Frontend",
-                        "Storefront API GraphQL Cache Bridge",
-                        "100% Core Web Vitals Assurance",
-                    ],
-                },
-                {
-                    "title": "Enterprise AI Agent & LLM Workflow Automation",
-                    "tagline": "Custom sovereign AI pipelines, private RAG architectures, and autonomous agent systems deployed on private VPS.",
-                    "category": "AI Systems & Automation",
-                    "slug": "enterprise-ai-agent-automation",
-                    "deliverables": [
-                        "Local Ollama & Cloud Model Router",
-                        "Enterprise Tool Selection & Memory Store",
-                        "Strict Data Isolation Guarantee",
-                    ],
-                },
-            ]
+            prompt = f"""
+Create one original, commercially useful service-page proposal for HeyPrince,
+a software engineering and AI automation consultancy.
 
-            selected = service_proposals[0]
+Operator topic or direction: {str(custom_topic or payload.get("serviceFocus") or "Identify a differentiated service opportunity from current software and AI adoption needs")[:500]}
+
+Do not invent customers, case studies, certifications, measured outcomes, guarantees,
+or delivery capabilities that were not supplied. Frame unverified outcomes as goals,
+not promises. Avoid repeating generic agency offerings. Return ONLY JSON:
+{{
+  "title": "specific service name",
+  "tagline": "clear one-sentence value proposition without quantified guarantees",
+  "category": "service category",
+  "slug": "lowercase-hyphenated-slug",
+  "targetAudience": "specific buyer or company profile",
+  "problem": "customer problem this service addresses",
+  "approach": "credible delivery approach",
+  "deliverables": ["3 to 6 concrete deliverables"],
+  "assumptions": ["material assumptions that require human validation"]
+}}
+"""
+            try:
+                response = await route_llm_request(
+                    system_prompt=(
+                        "You are a senior product strategist for a small engineering consultancy. "
+                        "Be specific, commercially grounded, honest about evidence, and return valid JSON only."
+                    ),
+                    user_prompt=prompt,
+                    temperature=0.35,
+                )
+                selected = _parse_generated_json(response.get("text", ""))
+                required = ("title", "tagline", "category", "slug", "targetAudience", "problem", "approach")
+                if any(not isinstance(selected.get(key), str) or not selected[key].strip() for key in required):
+                    raise ValueError("Generated service proposal is missing required fields")
+                if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", selected["slug"]):
+                    selected["slug"] = re.sub(r"[^a-z0-9]+", "-", selected["title"].lower()).strip("-")[:70]
+                deliverables = selected.get("deliverables")
+                if not isinstance(deliverables, list) or not 3 <= len(deliverables) <= 6:
+                    raise ValueError("Generated service proposal must contain 3 to 6 deliverables")
+                selected["deliverables"] = [str(item).strip() for item in deliverables if str(item).strip()]
+                if len(selected["deliverables"]) < 3:
+                    raise ValueError("Generated service proposal has fewer than 3 valid deliverables")
+                assumptions = selected.get("assumptions", [])
+                selected["assumptions"] = assumptions if isinstance(assumptions, list) else []
+                selected["generation"] = {
+                    "provider": response.get("provider"),
+                    "model": response.get("model_used") or response.get("model"),
+                    "trigger": trigger,
+                    "evidenceStatus": "strategy_hypothesis_requires_human_validation",
+                }
+            except Exception as exc:
+                logger.exception("[ContentResearcher] Service proposal generation failed")
+                return {
+                    "success": False,
+                    "draftId": None,
+                    "status": "generation_failed",
+                    "summary": f"Service proposal was not created: {type(exc).__name__}.",
+                }
+
             draft_id = f"draft_{int(uuid.uuid4().int % 100000000)}"
-
             try:
                 await db.execute(
                     """
@@ -75,15 +124,8 @@ class ContentResearcherAgent(BaseAgent):
                     json.dumps(selected),
                     json.dumps(selected),
                 )
-                logger.info(
-                    "[ContentResearcher] Persisted service proposal draft %s",
-                    draft_id,
-                )
             except Exception:
-                logger.exception(
-                    "[ContentResearcher] Could not persist service proposal draft %s",
-                    draft_id,
-                )
+                logger.exception("[ContentResearcher] Could not persist service proposal draft %s", draft_id)
                 return {
                     "success": False,
                     "draftId": None,
@@ -95,17 +137,35 @@ class ContentResearcherAgent(BaseAgent):
                 "success": True,
                 "draftId": draft_id,
                 "title": selected["title"],
-                "summary": f"Prepared strategic service expansion blueprint for '{selected['title']}'.",
+                "summary": f"Prepared an AI-generated service proposal for human validation: '{selected['title']}'.",
+                "evidenceStatus": "strategy_hypothesis_requires_human_validation",
             }
 
         article = await generate_daily_post([], custom_topic=custom_topic)
+        if not article.get("title") or not article.get("sections"):
+            return {
+                "success": False,
+                "draftId": None,
+                "status": "incomplete_generation",
+                "summary": "Article generation returned incomplete content; no draft was saved.",
+            }
+
         cover = await generate_cover_image(
             article["title"],
             article.get("categoryName", "Tech"),
             excerpt=article.get("excerpt"),
             sections=article.get("sections") or [],
         )
-        article["coverImage"] = cover.get("url", "")
+        cover_url = cover.get("url")
+        if not cover_url or not str(cover_url).startswith(("https://", "http://")):
+            return {
+                "success": False,
+                "draftId": None,
+                "status": "cover_generation_failed",
+                "title": article["title"],
+                "summary": "Article was generated but no valid cover image was produced; no draft was saved.",
+            }
+        article["coverImage"] = cover_url
 
         draft_id = f"draft_{int(uuid.uuid4().int % 100000000)}"
         try:
@@ -124,10 +184,7 @@ class ContentResearcherAgent(BaseAgent):
                 json.dumps(article),
             )
         except Exception:
-            logger.exception(
-                "[ContentResearcher] Could not persist article draft %s",
-                draft_id,
-            )
+            logger.exception("[ContentResearcher] Could not persist article draft %s", draft_id)
             return {
                 "success": False,
                 "draftId": None,
