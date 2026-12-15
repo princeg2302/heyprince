@@ -112,7 +112,7 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
           executiveSummary: cycleReport.summary,
           auditsExecuted: cycleReport.auditsExecuted,
           actionsTaken: cycleReport.actionsTaken,
-          itemsProduced: cycleReport.actionsTaken.length || 1,
+          itemsProduced: cycleReport.actionsTaken.filter((action: any) => action.type !== 'memory_recorded').length,
           tokensUsed: 420,
           status: 'healthy',
         };
