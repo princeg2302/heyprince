@@ -231,7 +231,10 @@ async function runAutonomousCompanyCycleUnlocked(): Promise<AutonomousCycleRepor
     details: { latencyMs: latencyAudit.data.averageLatencyMs },
   });
 
-  const summary = `Autonomous cycle completed: ${actionsTaken.length} operational action(s) executed. Latency: ${latencyAudit.data.averageLatencyMs}ms. SEO gaps: ${missingMeta}. Lead pipeline: ${leadAudit.data.totalBusinessesDiscovered} accounts.`;
+  const operationalActions = actionsTaken.filter((action) => action.type !== 'memory_recorded').length;
+  const summary = operationalActions > 0
+    ? `Autonomous cycle completed: ${operationalActions} operational action(s) executed. Latency: ${latencyAudit.data.averageLatencyMs}ms. SEO gaps: ${missingMeta}. Lead pipeline: ${leadAudit.data.totalBusinessesDiscovered} accounts.`
+    : `Audit cycle completed with no remediation or workforce tasks required. No operational actions were taken. Latency: ${latencyAudit.data.averageLatencyMs}ms. SEO gaps: ${missingMeta}. Lead pipeline: ${leadAudit.data.totalBusinessesDiscovered} accounts.`;
 
   return {
     timestamp,
