@@ -43,7 +43,9 @@ export async function callAiBackend<T = any>(
     .digest('hex');
 
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 90_000);
+  // Keep the upstream call below Vercel's 60s function ceiling so the route can
+  // persist a useful failure status instead of being hard-killed by the platform.
+  const timeoutId = setTimeout(() => controller.abort(), 45_000);
 
   try {
     const res = await fetch(targetUrl, {
@@ -77,7 +79,9 @@ export async function callAiBackend<T = any>(
   } catch (err: any) {
     return {
       success: false,
-      error: `Network error reaching Python AI backend: ${err?.message || String(err)}`,
+      error: err?.name === 'AbortError'
+        ? 'Python AI backend timed out after 45 seconds. Check provider availability and retry after it recovers.'
+        : `Network error reaching Python AI backend: ${err?.message || String(err)}`,
       source: 'local_fallback',
     };
   } finally {
