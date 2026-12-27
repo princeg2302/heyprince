@@ -42,12 +42,15 @@ export class HindiVoiceoverProvider {
 
     // 1. Google Cloud Text-to-Speech
     if (this.config.provider === 'google_tts' && (process.env.GOOGLE_TTS_API_KEY || process.env.GEMINI_API_KEY)) {
-      const apiKey = process.env.GOOGLE_TTS_API_KEY || process.env.GEMINI_API_KEY;
+      const apiKey = process.env.GOOGLE_TTS_API_KEY || process.env.GEMINI_API_KEY || '';
       try {
-        const url = `https://texttospeech.googleapis.com/v1/text:synthesize?key=${apiKey}`;
+        const url = 'https://texttospeech.googleapis.com/v1/text:synthesize';
         const res = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Goog-Api-Key': apiKey,
+          },
           body: JSON.stringify({
             input: { text: hindiText },
             voice: {

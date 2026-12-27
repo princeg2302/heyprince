@@ -54,7 +54,7 @@ export class GoogleVeoProvider implements VisualSceneProvider {
     while (attempt <= maxRetries) {
       try {
         attempt++;
-        const targetUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.modelName}:predictLongRunning?key=${this.apiKey}`;
+        const targetUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.modelName}:predictLongRunning`;
 
         const promptText = `${scene.visualPrompt}. Cinematic 4k, hyper-detailed, smooth motion, high visual fidelity, professional lighting, tech documentary style.`;
 
@@ -74,7 +74,10 @@ export class GoogleVeoProvider implements VisualSceneProvider {
 
         const res = await fetch(targetUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': this.apiKey,
+          },
           body: JSON.stringify(requestBody),
         });
 

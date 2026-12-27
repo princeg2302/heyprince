@@ -151,7 +151,8 @@ ${
 
   // Never return canned/persona fallback text in the primary assistant chat.
   // If OpenAI is unavailable or returns invalid output, surface a real failure.
-  throw new Error('Mr Goyal AI chat could not get a valid response from the configured OpenAI provider. Check OPENAI_API_KEY and model availability.');
+  const detail = completion.error ? ` Reason: ${completion.error}` : '';
+  throw new Error(`Mr Goyal AI chat could not get a valid response from the configured OpenAI provider. Check OPENAI_API_KEY and model availability.${detail}`);
 }
 
 /**

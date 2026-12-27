@@ -107,8 +107,14 @@ class LLMRouter:
                     error_category=ge.category
                 ))
 
-                # Do not retry non-transient errors (invalid input, auth failure, quota exhaustion)
-                if ge.category in ("invalid_request", "auth_error", "quota_exhausted", "project_quota_exhausted"):
+                # Do not retry non-transient errors (invalid input, auth failure, missing model, quota exhaustion)
+                if ge.category in (
+                    "invalid_request",
+                    "auth_error",
+                    "model_not_found",
+                    "quota_exhausted",
+                    "project_quota_exhausted",
+                ):
                     raise ge
 
                 # Transient server error or rate limit: perform backoff if attempts remain
@@ -216,7 +222,7 @@ class LLMRouter:
                         ),
                         provider_name="gemini_primary",
                         model_name=active_model,
-                        max_retries=2
+                        max_retries=1
                     )
                     res["text"] = sanitize_em_dashes(res["text"])
                     if format_json:
@@ -231,14 +237,17 @@ class LLMRouter:
                         break  # Project-level quota exhausted: no other model on this project will work
                     elif ge.category == "invalid_request":
                         raise ValueError(f"Malformed request rejected by provider: {ge}")
-                    elif ge.category == "quota_exhausted":
-                        # Per-model quota reached: advance to next candidate model in list
+                    elif ge.category in ("quota_exhausted", "model_not_found", "server_error", "timeout", "connection_error"):
+                        # Try remaining candidate models before giving up on the primary key
                         continue
                     else:
                         break  # Auth or fatal error: advance to Backup Key
                 except Exception as e:
                     logger.warning(f"[LLMRouter] Gemini Primary ({active_model}) exception: {e}")
-                    provider_errors.append(f"Gemini Primary: {e}")
+                    provider_errors.append(f"Gemini Primary ({active_model}): {e}")
+                    err_lower = str(e).lower()
+                    if any(tok in err_lower for tok in ("timeout", "connect", "503", "502", "504", "404")):
+                        continue
                     break
 
         # ----------------------------------------------------------------------
@@ -267,7 +276,7 @@ class LLMRouter:
                         ),
                         provider_name="gemini_backup",
                         model_name=active_model,
-                        max_retries=2
+                        max_retries=1
                     )
                     res["text"] = sanitize_em_dashes(res["text"])
                     if format_json:
@@ -279,13 +288,18 @@ class LLMRouter:
                     provider_errors.append(f"Gemini Backup ({active_model}): {ge}")
                     if ge.category == "invalid_request":
                         raise ValueError(f"Malformed request rejected by provider: {ge}")
-                    elif ge.category == "quota_exhausted":
+                    elif ge.category in ("quota_exhausted", "model_not_found", "server_error", "timeout", "connection_error"):
+                        # A transient or model-specific failure on one Gemini model should not prevent
+                        # the backup key from trying the remaining candidate models.
                         continue
                     else:
                         break
                 except Exception as e:
                     logger.warning(f"[LLMRouter] Gemini Backup ({active_model}) exception: {e}")
-                    provider_errors.append(f"Gemini Backup: {e}")
+                    provider_errors.append(f"Gemini Backup ({active_model}): {e}")
+                    err_lower = str(e).lower()
+                    if any(tok in err_lower for tok in ("timeout", "connect", "503", "502", "504", "404")):
+                        continue
                     break
         elif backup_key and same_project and project_quota_exhausted:
             logger.info("[LLMRouter] Skipping Gemini Backup because both keys are configured for the same project and its project-level quota is exhausted.")

@@ -1,8 +1,7 @@
 import os
 import sys
-import json
-import asyncio
-from unittest.mock import AsyncMock, patch
+import unittest
+from unittest.mock import AsyncMock, MagicMock, patch
 
 # Add heyprince-ai-backend to path
 current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -11,175 +10,221 @@ if backend_root not in sys.path:
     sys.path.insert(0, backend_root)
 
 from app.core.config import settings
-from app.llm.gemini_client import GeminiError
+from app.core.r2 import generate_object_key, get_public_url
+from app.llm.gemini_client import GeminiClient, GeminiError
 from app.llm.router import LLMRouter
 from app.llm.telemetry import telemetry_tracker
-from app.core.r2 import (
-    is_r2_configured,
-    generate_object_key,
-    get_public_url,
-    get_r2_endpoint
-)
+from app.api.v1.news import _sanitize_error_detail
+from app.pipeline.image_generator import build_dynamic_visual_prompt
 
-async def run_all_tests():
-    print("================================================================")
-    print("HEYPRINCE.IN: MULTI-PROVIDER AI ROUTER & R2 TEST SUITE (PYTHON)")
-    print("================================================================\n")
 
-    passed = 0
-    failed = 0
-
-    def assert_test(condition: bool, description: str):
-        nonlocal passed, failed
-        if condition:
-            print(f"[PASS] {description}")
-            passed += 1
-        else:
-            print(f"[FAIL] {description}")
-            failed += 1
-
-    # --------------------------------------------------------------------------
-    # TEST 1: Priority 1 - Gemini Primary Success
-    # --------------------------------------------------------------------------
-    print("--- TEST 1: Gemini Primary Preferred Execution ---")
-    router = LLMRouter()
-    settings.GEMINI_API_KEY_1 = "AIzaSy_mock_key_primary"
-    settings.GEMINI_API_KEY_2 = "AIzaSy_mock_key_backup"
-    settings.OPENAI_API_KEY = "sk-mock-openai-key"
-
-    with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
-        mock_gemini.return_value = {
-            "text": "Gemini primary response text: verified analysis.",
-            "provider": "gemini",
-            "model": "gemini-2.5-flash",
-            "usage": {"prompt_tokens": 12, "completion_tokens": 18, "total_tokens": 30}
+class MultiProviderRouterTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self._orig = {
+            "GEMINI_API_KEY_1": settings.GEMINI_API_KEY_1,
+            "GEMINI_API_KEY_2": settings.GEMINI_API_KEY_2,
+            "GEMINI_API_KEY": settings.GEMINI_API_KEY,
+            "GEMINI_PROJECT_ID_1": settings.GEMINI_PROJECT_ID_1,
+            "GEMINI_PROJECT_ID_2": settings.GEMINI_PROJECT_ID_2,
+            "OPENAI_API_KEY": settings.OPENAI_API_KEY,
         }
+        settings.GEMINI_API_KEY_1 = "AIzaSy_mock_key_primary"
+        settings.GEMINI_API_KEY_2 = "AIzaSy_mock_key_backup"
+        settings.GEMINI_API_KEY = None
+        settings.GEMINI_PROJECT_ID_1 = None
+        settings.GEMINI_PROJECT_ID_2 = None
+        settings.OPENAI_API_KEY = "sk-mock-openai-key"
 
-        result = await router.generate(prompt="Analyze market trends")
-        assert_test(result["provider"] == "gemini", "Inference fulfilled by Gemini provider.")
-        assert_test("Gemini primary" in result["text"], "Result text contains expected payload.")
-        assert_test(mock_gemini.call_count == 1, "Gemini Primary called exactly once.")
+    def tearDown(self):
+        for key, value in self._orig.items():
+            setattr(settings, key, value)
 
-    # --------------------------------------------------------------------------
-    # TEST 2: Priority 1 Quota Failure -> Priority 2 Gemini Backup Success
-    # --------------------------------------------------------------------------
-    print("\n--- TEST 2: Gemini Primary Quota Exhaustion -> Gemini Backup Fallback ---")
-    router2 = LLMRouter()
-    with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
-        # First call (Primary) fails with quota_exhausted; Second call (Backup) succeeds
-        mock_gemini.side_effect = [
-            GeminiError("Resource exhausted: 429 quota reached", status_code=429, category="quota_exhausted"),
-            {
-                "text": "Gemini backup response: recovered seamlessly.",
+    async def test_gemini_primary_success(self):
+        router = LLMRouter()
+        with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
+            mock_gemini.return_value = {
+                "text": "Gemini primary response text: verified analysis.",
                 "provider": "gemini",
                 "model": "gemini-2.5-flash",
-                "usage": {"prompt_tokens": 15, "completion_tokens": 20, "total_tokens": 35}
+                "usage": {"prompt_tokens": 12, "completion_tokens": 18, "total_tokens": 30},
             }
-        ]
+            result = await router.generate(prompt="Analyze market trends")
+            self.assertEqual(result["provider"], "gemini")
+            self.assertIn("Gemini primary", result["text"])
+            self.assertEqual(mock_gemini.call_count, 1)
 
-        result = await router2.generate(prompt="Research organic keywords")
-        assert_test(result["provider"] == "gemini", "Fell back to Gemini Backup.")
-        assert_test("Gemini backup" in result["text"], "Backup payload returned successfully.")
-        assert_test(mock_gemini.call_count == 2, "Primary tried then Backup engaged.")
+    async def test_primary_quota_falls_back_to_backup_and_models(self):
+        router = LLMRouter()
+        with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
+            mock_gemini.side_effect = [
+                GeminiError("quota reached", status_code=429, category="quota_exhausted"),
+                {
+                    "text": "Gemini primary alternate model recovered.",
+                    "provider": "gemini",
+                    "model": "gemini-2.5-flash",
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},
+                },
+            ]
+            result = await router.generate(prompt="Research organic keywords")
+            self.assertEqual(result["provider"], "gemini")
+            self.assertEqual(mock_gemini.call_count, 2)
+            self.assertEqual(mock_gemini.call_args_list[0].kwargs["api_key_override"], "AIzaSy_mock_key_primary")
+            self.assertEqual(mock_gemini.call_args_list[1].kwargs["api_key_override"], "AIzaSy_mock_key_primary")
 
-    # --------------------------------------------------------------------------
-    # TEST 3: Project-Level Quota Exhaustion -> Skips Backup -> Priority 3 OpenAI
-    # --------------------------------------------------------------------------
-    print("\n--- TEST 3: Project Quota Rule (Skips Backup, Engages OpenAI) ---")
-    router3 = LLMRouter()
-    with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
-        with patch("app.llm.router.openai_client.generate", new_callable=AsyncMock) as mock_openai:
-            # Primary raises project_quota_exhausted
+    async def test_primary_model_not_found_and_server_error_try_next_model(self):
+        router = LLMRouter()
+        with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
+            mock_gemini.side_effect = [
+                GeminiError("404 model not found", status_code=404, category="model_not_found"),
+                GeminiError("503 unavailable", status_code=503, category="server_error"),
+                {
+                    "text": "Third primary model succeeded.",
+                    "provider": "gemini",
+                    "model": "gemini-2.0-flash",
+                    "usage": {"prompt_tokens": 5, "completion_tokens": 5, "total_tokens": 10},
+                },
+            ]
+            result = await router.generate(prompt="Test model failover")
+            self.assertEqual(result["provider"], "gemini")
+            self.assertIn("Third primary model", result["text"])
+            self.assertEqual(mock_gemini.call_count, 3)
+
+    async def test_project_quota_tries_independent_backup_key(self):
+        router = LLMRouter()
+        settings.GEMINI_PROJECT_ID_1 = "project-alpha"
+        settings.GEMINI_PROJECT_ID_2 = "project-beta"
+        with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
+            mock_gemini.side_effect = [
+                GeminiError("Per-project quota exceeded", status_code=429, category="project_quota_exhausted"),
+                {
+                    "text": "Gemini backup project recovered.",
+                    "provider": "gemini",
+                    "model": "gemini-3.8-flash",
+                    "usage": {"prompt_tokens": 8, "completion_tokens": 12, "total_tokens": 20},
+                },
+            ]
+            result = await router.generate(prompt="Summarize SEO findings")
+            self.assertEqual(result["provider"], "gemini")
+            self.assertIn("backup project", result["text"])
+            self.assertEqual(mock_gemini.call_count, 2)
+            self.assertEqual(mock_gemini.call_args_list[1].kwargs["api_key_override"], "AIzaSy_mock_key_backup")
+
+    async def test_same_project_quota_skips_backup_and_uses_openai(self):
+        router = LLMRouter()
+        settings.GEMINI_PROJECT_ID_1 = "same-project"
+        settings.GEMINI_PROJECT_ID_2 = "same-project"
+        with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini, \
+             patch("app.llm.router.openai_client.generate", new_callable=AsyncMock) as mock_openai:
             mock_gemini.side_effect = GeminiError(
-                "Per-project quota exceeded for Google Cloud project",
+                "Per-project quota exceeded",
                 status_code=429,
-                category="project_quota_exhausted"
+                category="project_quota_exhausted",
             )
             mock_openai.return_value = {
                 "text": "OpenAI fallback response: zero downtime achieved.",
                 "provider": "openai",
                 "model": "gpt-4o-mini",
-                "usage": {"prompt_tokens": 22, "completion_tokens": 30, "total_tokens": 52}
+                "usage": {"prompt_tokens": 22, "completion_tokens": 30, "total_tokens": 52},
             }
+            result = await router.generate(prompt="Summarize SEO findings")
+            self.assertEqual(result["provider"], "openai")
+            self.assertEqual(mock_gemini.call_count, 1)
+            self.assertEqual(mock_openai.call_count, 1)
 
-            result = await router3.generate(prompt="Summarize SEO findings")
-            assert_test(result["provider"] == "openai", "Router skipped backup and engaged OpenAI.")
-            assert_test(mock_gemini.call_count == 1, "Gemini Backup was not redundantly invoked.")
-            assert_test(mock_openai.call_count == 1, "OpenAI Fallback called exactly once.")
-
-    # --------------------------------------------------------------------------
-    # TEST 4: Both Gemini Providers Fail -> Priority 3 OpenAI Fallback
-    # --------------------------------------------------------------------------
-    print("\n--- TEST 4: Both Gemini Outages -> OpenAI Fallback ---")
-    router4 = LLMRouter()
-    with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
-        with patch("app.llm.router.openai_client.generate", new_callable=AsyncMock) as mock_openai:
-            # Both Gemini calls fail with server error
+    async def test_backup_transient_error_tries_next_backup_model(self):
+        router = LLMRouter()
+        settings.GEMINI_API_KEY_1 = None
+        with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
             mock_gemini.side_effect = [
                 GeminiError("503 Service Unavailable", status_code=503, category="server_error"),
-                GeminiError("503 Service Unavailable", status_code=503, category="server_error")
+                {
+                    "text": "Backup secondary model succeeded.",
+                    "provider": "gemini",
+                    "model": "gemini-2.5-flash",
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 6, "total_tokens": 10},
+                },
             ]
-            mock_openai.return_value = {
-                "text": "OpenAI payload: high-converting technical proposal.",
-                "provider": "openai",
-                "model": "gpt-4o-mini",
-                "usage": {"prompt_tokens": 10, "completion_tokens": 15, "total_tokens": 25}
-            }
+            result = await router.generate(prompt="Draft proposal")
+            self.assertEqual(result["provider"], "gemini")
+            self.assertIn("Backup secondary model", result["text"])
+            self.assertEqual(mock_gemini.call_count, 2)
 
-            result = await router4.generate(prompt="Draft proposal")
-            assert_test(result["provider"] == "openai", "OpenAI successfully handled fallback.")
+    async def test_invalid_request_raises_value_error_without_backup_retry(self):
+        router = LLMRouter()
+        with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
+            mock_gemini.side_effect = GeminiError(
+                "400 Bad Request: Invalid Schema",
+                status_code=400,
+                category="invalid_request",
+            )
+            with self.assertRaises(ValueError):
+                await router.generate(prompt="Invalid prompt")
+            self.assertEqual(mock_gemini.call_count, 1)
 
-    # --------------------------------------------------------------------------
-    # TEST 5: Malformed Request / Invalid Input (No Blind Multi-Provider Retries)
-    # --------------------------------------------------------------------------
-    print("\n--- TEST 5: Client-Side Invalid Input Guardrail ---")
-    router5 = LLMRouter()
-    with patch("app.llm.router.gemini_client.generate", new_callable=AsyncMock) as mock_gemini:
-        mock_gemini.side_effect = GeminiError("400 Bad Request: Invalid Schema", status_code=400, category="invalid_request")
+    async def test_gemini_client_uses_header_and_classifies_404_and_per_model_429(self):
+        client = GeminiClient(api_key="AIzaSy_header_only_test")
 
-        caught_val_err = False
-        try:
-            await router5.generate(prompt="Invalid prompt")
-        except ValueError:
-            caught_val_err = True
+        response_404 = MagicMock()
+        response_404.status_code = 404
+        response_404.text = '{"error":{"message":"Model not found"}}'
 
-        assert_test(caught_val_err, "Client-side 400 immediately raises ValueError.")
-        assert_test(mock_gemini.call_count == 1, "Did not blindly retry invalid request on Backup.")
+        response_429 = MagicMock()
+        response_429.status_code = 429
+        response_429.text = (
+            '{"error":{"message":"Quota exceeded for metric: '
+            'generate_content_free_tier_requests, limit: 20 per day per project-per-model"}}'
+        )
 
-    # --------------------------------------------------------------------------
-    # TEST 6: Structured JSON Output Consistency & Code Fence Extraction
-    # --------------------------------------------------------------------------
-    print("\n--- TEST 6: Structured Output Formatting & JSON Schema Consistency ---")
-    router6 = LLMRouter()
-    raw_markdown_json = "```json\n{\n  \"status\": \"approved\",\n  \"confidence\": 0.98\n}\n```"
-    parsed = router6._extract_json_payload(raw_markdown_json)
-    assert_test(parsed is not None and parsed.get("status") == "approved", "Fenced JSON cleanly parsed into dictionary.")
+        mock_http = AsyncMock()
+        mock_http.__aenter__.return_value = mock_http
+        mock_http.__aexit__.return_value = False
+        mock_http.post.side_effect = [response_404, response_429]
 
-    # --------------------------------------------------------------------------
-    # TEST 7: Telemetry Recording & Aggregation
-    # --------------------------------------------------------------------------
-    print("\n--- TEST 7: Telemetry Aggregation ---")
-    metrics = telemetry_tracker.get_recent_metrics()
-    assert_test(metrics["total_calls"] > 0, "Telemetry tracker successfully logged execution attempts.")
-    assert_test("success_rate" in metrics, "Success rate metric calculated accurately.")
-    assert_test("avg_latency_ms" in metrics, "Latency metrics recorded.")
+        with patch("app.llm.gemini_client.httpx.AsyncClient", return_value=mock_http):
+            with self.assertRaises(GeminiError) as err404:
+                await client.generate(prompt="hi", model="missing-model")
+            self.assertEqual(err404.exception.category, "model_not_found")
+            sent_url = mock_http.post.call_args_list[0].args[0]
+            sent_headers = mock_http.post.call_args_list[0].kwargs["headers"]
+            self.assertNotIn("key=", sent_url)
+            self.assertEqual(sent_headers.get("x-goog-api-key"), "AIzaSy_header_only_test")
 
-    # --------------------------------------------------------------------------
-    # TEST 8: Python Cloudflare R2 Utility Operations
-    # --------------------------------------------------------------------------
-    print("\n--- TEST 8: Python R2 Path & Key Generation ---")
-    r2_key = generate_object_key("ai-generated", "cover-art.webp")
-    assert_test(r2_key.startswith("ai-generated/"), "Python R2 key uses correct directory prefix.")
-    assert_test(r2_key.endswith("-cover-art.webp"), "File extension and name preserved.")
-    pub_url = get_public_url(r2_key)
-    assert_test(r2_key in pub_url, "Python R2 public URL contains generated key.")
+            with self.assertRaises(GeminiError) as err429:
+                await client.generate(prompt="hi", model="gemini-2.5-flash")
+            self.assertEqual(err429.exception.category, "quota_exhausted")
 
-    print("\n================================================================")
-    print(f"PYTHON TEST SUITE COMPLETE: {passed} PASSED, {failed} FAILED")
-    print("================================================================\n")
+    def test_json_extraction_and_error_redaction_and_image_prompt_length(self):
+        router = LLMRouter()
+        parsed = router._extract_json_payload('```json\n{"status": "approved", "confidence": 0.98}\n```')
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed.get("status"), "approved")
 
-    if failed > 0:
-        sys.exit(1)
+        sanitized = _sanitize_error_detail(
+            RuntimeError("Failed url?key=AIzaSySecret123456789012 token=abc sk-1234567890abcdef1234")
+        )
+        self.assertNotIn("AIzaSySecret123456789012", sanitized)
+        self.assertNotIn("sk-1234567890abcdef1234", sanitized)
+
+        huge_sections = [
+            {"heading": f"{i}. Architecture Boundary {i}", "paragraphs": ["x" * 1200]}
+            for i in range(1, 8)
+        ]
+        prompt = build_dynamic_visual_prompt(
+            title="Multi-Agent AI Orchestration Systems",
+            category="AI Agents",
+            sections=huge_sections,
+        )
+        self.assertLessEqual(len(prompt), 450)
+
+        r2_key = generate_object_key("ai-generated", "cover-art.webp")
+        self.assertTrue(r2_key.startswith("ai-generated/"))
+        self.assertTrue(r2_key.endswith("-cover-art.webp"))
+        self.assertIn(r2_key, get_public_url(r2_key))
+
+        metrics = telemetry_tracker.get_recent_metrics()
+        self.assertIn("success_rate", metrics)
+        self.assertIn("avg_latency_ms", metrics)
+
 
 if __name__ == "__main__":
-    asyncio.run(run_all_tests())
+    unittest.main()

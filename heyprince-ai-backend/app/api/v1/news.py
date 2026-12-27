@@ -1,4 +1,5 @@
 import logging
+import re
 from typing import Dict, Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -22,6 +23,16 @@ class NewsGenerateRequest(BaseModel):
     save_draft: bool = True
 
 
+def _sanitize_error_detail(exc: Exception, max_len: int = 320) -> str:
+    """Return a bounded, secret-free error summary for upstream API diagnostics."""
+    raw = str(exc) or type(exc).__name__
+    redacted = re.sub(r"(key|token|secret|password)=([^&\s]+)", r"\1=[REDACTED]", raw, flags=re.I)
+    redacted = re.sub(r"AIza[0-9A-Za-z_-]{10,}", "[REDACTED_GEMINI_KEY]", redacted)
+    redacted = re.sub(r"sk-[0-9A-Za-z_-]{10,}", "[REDACTED_OPENAI_KEY]", redacted)
+    redacted = re.sub(r"\s+", " ", redacted).strip()
+    return redacted[:max_len]
+
+
 @router.post("/generate")
 async def generate_news_article(
     req: NewsGenerateRequest,
@@ -37,21 +48,30 @@ async def generate_news_article(
     except Exception as exc:
         # Provider outages and exhausted API credits must return a bounded,
         # actionable response instead of an unhandled ASGI exception.
-        logger.exception("[API:News] AI provider generation failed")
+        safe_detail = _sanitize_error_detail(exc)
+        logger.exception("[API:News] AI provider generation failed: %s", safe_detail)
         raise HTTPException(
             status_code=503,
-            detail="AI generation is temporarily unavailable: configured providers failed. Check Gemini availability and OpenAI API billing/credits.",
+            detail=f"AI generation unavailable: {safe_detail}",
         ) from exc
     if not article.get("title") or not article.get("sections"):
         raise HTTPException(status_code=502, detail="Content provider returned an incomplete article")
 
-    image = await generate_cover_image(
-        title=article["title"],
-        category=article.get("categoryName") or req.category or "Technology",
-        excerpt=article.get("excerpt"),
-        article_id=str(article.get("slug") or req.title),
-        sections=article.get("sections") or [],
-    )
+    try:
+        image = await generate_cover_image(
+            title=article["title"],
+            category=article.get("categoryName") or req.category or "Technology",
+            excerpt=article.get("excerpt"),
+            article_id=str(article.get("slug") or req.title),
+            sections=article.get("sections") or [],
+        )
+    except Exception as exc:
+        safe_detail = _sanitize_error_detail(exc)
+        logger.exception("[API:News] Cover image generation failed: %s", safe_detail)
+        raise HTTPException(
+            status_code=502,
+            detail=f"Cover image generation failed: {safe_detail}",
+        ) from exc
     cover_url = image.get("url")
     if not cover_url or not str(cover_url).startswith(("https://", "http://")):
         raise HTTPException(status_code=502, detail="No valid generated cover image; placeholder fallback is disabled")
