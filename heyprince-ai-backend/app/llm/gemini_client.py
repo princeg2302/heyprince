@@ -46,7 +46,7 @@ class GeminiClient:
         models_to_try = [model] if model else self.candidate_models
         last_error: Optional[Exception] = None
 
-        async with httpx.AsyncClient(timeout=45.0) as client:
+        async with httpx.AsyncClient(timeout=kwargs.get("timeout_seconds", 20.0)) as client:
             for active_model in models_to_try:
                 if not active_model:
                     continue
@@ -98,12 +98,43 @@ class GeminiClient:
                     lower_body = body_text.lower()
 
                     if status == 429 or "resource_exhausted" in lower_body or "quota exceeded" in lower_body:
-                        is_project_level = "project" in lower_body or "per-project" in lower_body
+                        # Google 429 payloads often include "project" inside per-model
+                        # quota metadata (for example "per project-per-model" or quota_dimensions).
+                        # Treat as project-wide only when no model-specific limit is indicated.
+                        mentions_model_scope = any(
+                            token in lower_body
+                            for token in (
+                                "per-model",
+                                "per model",
+                                "per_model",
+                                "project-per-model",
+                                "project per model",
+                                "model:",
+                                "metric:",
+                            )
+                        )
+                        is_project_level = (
+                            not mentions_model_scope
+                            and (
+                                "per-project quota" in lower_body
+                                or "per project quota" in lower_body
+                                or "project-level quota" in lower_body
+                                or "daily limit per project" in lower_body
+                                or "project quota" in lower_body
+                            )
+                        )
                         category = "project_quota_exhausted" if is_project_level else "quota_exhausted"
                         raise GeminiError(
                             f"Gemini quota exhausted ({active_model}): {body_text[:180]}",
                             status_code=status,
                             category=category
+                        )
+                    elif status == 404:
+                        logger.warning(f"[Gemini] Model not found (404) for {active_model}; advancing to next model.")
+                        raise GeminiError(
+                            f"Gemini model not found ({active_model}): {body_text[:180]}",
+                            status_code=status,
+                            category="model_not_found"
                         )
                     elif status in (401, 403):
                         raise GeminiError(
@@ -132,9 +163,20 @@ class GeminiClient:
                             category="server_error"
                         )
                 except (GeminiError, httpx.TimeoutException, httpx.ConnectError) as exc:
-                    last_error = exc
-                    # If this is a project quota exhaustion or auth error, don't keep trying candidate models with same key
-                    if isinstance(exc, GeminiError) and exc.category in ("project_quota_exhausted", "quota_exhausted", "auth_error", "invalid_request"):
+                    if isinstance(exc, httpx.TimeoutException):
+                        last_error = GeminiError(f"Gemini timeout ({active_model}): {exc}", category="timeout")
+                    elif isinstance(exc, httpx.ConnectError):
+                        last_error = GeminiError(f"Gemini connection error ({active_model}): {exc}", category="connection_error")
+                    else:
+                        last_error = exc
+                    # Surface non-retryable and model-switching categories immediately to the router
+                    if isinstance(exc, GeminiError) and exc.category in (
+                        "project_quota_exhausted",
+                        "quota_exhausted",
+                        "model_not_found",
+                        "auth_error",
+                        "invalid_request",
+                    ):
                         raise exc
                 except Exception as e:
                     last_error = e

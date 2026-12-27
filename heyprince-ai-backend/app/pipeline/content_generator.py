@@ -141,6 +141,7 @@ JSON SCHEMA REQUIRED:
     response = await llm_router.generate(
         prompt=user_prompt,
         system=system_prompt,
+        task_type="high_reasoning",
         format_json=True
     )
 

@@ -1,14 +1,37 @@
 import hashlib
 import logging
+import re
 import urllib.parse
 from typing import Any, Dict, List, Optional
 
 import httpx
 
+from app.core.config import settings
 from app.core.database import db
 from app.core.r2 import generate_object_key, is_r2_configured, upload_file
 
 logger = logging.getLogger(__name__)
+
+
+def _extract_section_keywords(sections: Optional[List[Dict[str, Any]]], max_terms: int = 8) -> str:
+    """Extract concise, topic-specific terms from article section headings for safe URL prompts."""
+    terms: List[str] = []
+    seen = set()
+    for section in (sections or [])[:6]:
+        if not isinstance(section, dict):
+            continue
+        heading = str(section.get("heading") or "").strip()
+        if not heading:
+            continue
+        cleaned = re.sub(r"^\d+[\.\):\s-]+", "", heading)
+        cleaned = re.sub(r"[^A-Za-z0-9\s\-]", " ", cleaned)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if cleaned and cleaned.lower() not in seen:
+            seen.add(cleaned.lower())
+            terms.append(cleaned[:48])
+        if len(terms) >= max_terms:
+            break
+    return ", ".join(terms)
 
 
 def _article_context(sections: Optional[List[Dict[str, Any]]]) -> str:
@@ -74,21 +97,24 @@ def build_dynamic_visual_prompt(
     sections: Optional[List[Dict[str, Any]]] = None,
 ) -> str:
     spec = understand_article_for_visual(title, category, excerpt, sections)
+    section_focus = _extract_section_keywords(sections, max_terms=4)
     if role == "cover":
-        return (
-            f"Create an editorial technical illustration for '{spec['clean_title']}'. "
-            f"Core subject: {spec['subject']}. Composition: {spec['composition']}. "
-            f"Ground the visual in these article details: {spec['article_context'][:3500]}. "
-            "Show the actual systems, components, relationships, and trade-offs described. "
-            "Do not use generic stock imagery, robots, glowing brains, unrelated circuit boards, "
-            "decorative dashboards, text, labels, logos, or watermarks. "
-            "Professional publication-quality technical editorial art, crisp visual hierarchy, 16:9."
+        base = (
+            f"Editorial technical illustration for {spec['clean_title'][:80]}. "
+            f"Subject: {spec['subject']}. Composition: {spec['composition']}."
         )
-    return (
-        f"Technical diagram for '{heading or title}'. Article subject: {spec['article_context'][:2500]}. "
-        "Show only the specific architecture or process described, with precise relationships, "
-        "clean vector styling, no generic stock elements, no text, no watermark."
+        if section_focus:
+            base += f" Key concepts: {section_focus[:140]}."
+        base += " Clean vector editorial art, crisp hierarchy, 16:9, no text, no logos, no watermark."
+        return base[:450]
+    base = (
+        f"Technical diagram for {(heading or title)[:80]}. "
+        f"Subject: {spec['subject']}."
     )
+    if section_focus:
+        base += f" Concepts: {section_focus[:120]}."
+    base += " Clean vector style, no text, no watermark."
+    return base[:380]
 
 
 async def generate_cover_image(
@@ -104,9 +130,10 @@ async def generate_cover_image(
     prompt = build_dynamic_visual_prompt(
         title, clean_cat, role="cover", excerpt=excerpt, sections=sections
     )
-    encoded_prompt = urllib.parse.quote(prompt)
+    encoded_prompt = urllib.parse.quote(prompt, safe="")
+    pollinations_base = (settings.POLLINATIONS_BASE_URL or "https://image.pollinations.ai/prompt").rstrip("/")
     image_url = (
-        f"https://image.pollinations.ai/prompt/{encoded_prompt}"
+        f"{pollinations_base}/{encoded_prompt}"
         "?nologo=true&width=1200&height=675"
     )
     headers = {
@@ -114,7 +141,7 @@ async def generate_cover_image(
         "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
     }
 
-    async with httpx.AsyncClient(timeout=45.0, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
         response = await client.get(image_url, headers=headers)
     if response.status_code != 200:
         raise RuntimeError(f"Image provider returned HTTP {response.status_code}")

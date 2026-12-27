@@ -97,8 +97,21 @@ export async function executeAgentTask(options: RunAgentOptions): Promise<RunAge
       if (pythonRes.success && pythonRes.data?.result) {
         executionSource = 'python';
         taskResult = pythonRes.data.result;
-        taskSuccess = true;
-        console.log('[Chief Orchestrator] Agent executed successfully via dedicated Python AI backend.');
+        const reportedSuccess =
+          typeof taskResult === 'object' && taskResult !== null && 'success' in taskResult
+            ? Boolean(taskResult.success)
+            : true;
+        taskSuccess = reportedSuccess;
+        if (!taskSuccess) {
+          errorMessage =
+            taskResult?.summary ||
+            taskResult?.message ||
+            taskResult?.error ||
+            `Python AI agent ${normalizedAgentId} reported failure.`;
+          console.warn(`[Chief Orchestrator] Python AI agent ${normalizedAgentId} reported failure:`, errorMessage);
+        } else {
+          console.log('[Chief Orchestrator] Agent executed successfully via dedicated Python AI backend.');
+        }
       } else {
         throw new Error(`Python AI backend execution failed for ${normalizedAgentId}; TypeScript fallback is disabled when Python is configured. ${pythonRes.error || 'No result returned.'}`);
       }

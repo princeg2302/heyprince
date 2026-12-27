@@ -77,6 +77,17 @@ export interface AICompletionResult {
   provider: 'gemini_primary' | 'gemini_backup' | 'openai' | 'fallback';
   model: string;
   durationMs: number;
+  error?: string;
+}
+
+function sanitizeProviderError(raw: string): string {
+  return raw
+    .replace(/(key|token|secret|password)=([^&\s]+)/gi, '$1=[REDACTED]')
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED_GEMINI_KEY]')
+    .replace(/sk-[0-9A-Za-z_-]{10,}/g, '[REDACTED_OPENAI_KEY]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
 }
 
 function getAvailableKeys() {
@@ -131,17 +142,16 @@ export async function executeAICompletion(
   const allGeminiModels = Array.from(
     new Set([...preference.geminiPreferred, ...preference.geminiFallback])
   );
+  const providerErrors: string[] = [];
 
   // -------------------------------------------------------------------------
   // 1. OpenAI is the primary conversational model. Gemini is never preferred for chat.
   // -------------------------------------------------------------------------
   if (openaiKey) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs + 3000);
+    const targetOpenAiModel = customOpenAiModel || preference.openaiPreferred || 'gpt-4o-mini';
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeoutMs + 3000);
-
-      const targetOpenAiModel = customOpenAiModel || preference.openaiPreferred || 'gpt-4o-mini';
-
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -166,8 +176,6 @@ export async function executeAICompletion(
         }),
       });
 
-      clearTimeout(timeoutId);
-
       if (res.ok) {
         const data = await res.json();
         const rawText = data?.choices?.[0]?.message?.content;
@@ -183,12 +191,20 @@ export async function executeAICompletion(
             durationMs: Date.now() - startTime,
           };
         }
+        providerErrors.push(`OpenAI (${targetOpenAiModel}): empty response content`);
+      } else {
+        const errBody = sanitizeProviderError(await res.text().catch(() => ''));
+        providerErrors.push(`OpenAI (${targetOpenAiModel}) HTTP ${res.status}: ${errBody}`);
       }
-    } catch {
-      // OpenAI failed
+    } catch (err: any) {
+      const msg = sanitizeProviderError(err?.name === 'AbortError' ? 'request timed out' : err?.message || String(err));
+      providerErrors.push(`OpenAI (${targetOpenAiModel}): ${msg}`);
+    } finally {
+      clearTimeout(timeoutId);
     }
+  } else {
+    providerErrors.push('OPENAI_API_KEY is not configured');
   }
-
 
   // Chat is OpenAI-only. Do not silently switch the user's primary assistant to Gemini.
   if (params.taskType !== 'high_volume_chat') {
@@ -197,14 +213,16 @@ export async function executeAICompletion(
     // -------------------------------------------------------------------------
     for (const geminiEntry of geminiKeys) {
       for (const model of allGeminiModels) {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
         try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-  
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiEntry.key}`;
+          const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
           const res = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': geminiEntry.key,
+            },
             signal: controller.signal,
             body: JSON.stringify({
               contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
@@ -216,21 +234,28 @@ export async function executeAICompletion(
               },
             }),
           });
-  
-          clearTimeout(timeoutId);
-  
+
           if (!res.ok) {
-            // If status is 429 quota or 503 service unavailable, auto-shift to next model
+            const errBody = sanitizeProviderError(await res.text().catch(() => ''));
+            providerErrors.push(`${geminiEntry.label} (${model}) HTTP ${res.status}: ${errBody}`);
+            // Auth error applies to the entire key; move directly to the next key.
+            if (res.status === 401 || res.status === 403 || res.status === 400) {
+              break;
+            }
+            // For 404, 429, or 5xx, try the next candidate model.
             continue;
           }
-  
+
           const data = await res.json();
           const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (!rawText) continue;
-  
+          if (!rawText) {
+            providerErrors.push(`${geminiEntry.label} (${model}): empty candidate text`);
+            continue;
+          }
+
           const cleanText = sanitizeEmDashes(rawText.trim());
           const jsonResult = params.formatJson ? extractJsonPayload(cleanText) : undefined;
-  
+
           return {
             text: cleanText,
             json: jsonResult,
@@ -238,15 +263,19 @@ export async function executeAICompletion(
             model,
             durationMs: Date.now() - startTime,
           };
-        } catch {
-          // Network timeout or fetch failure: try next model or key
+        } catch (err: any) {
+          const msg = sanitizeProviderError(err?.name === 'AbortError' ? 'request timed out' : err?.message || String(err));
+          providerErrors.push(`${geminiEntry.label} (${model}): ${msg}`);
           continue;
+        } finally {
+          clearTimeout(timeoutId);
         }
       }
     }
-  
-  
   }
+
+  const errorSummary = providerErrors.length > 0 ? providerErrors.join(' | ') : 'No AI provider keys configured';
+  console.warn(`[ModelRouter] All eligible providers failed for taskType=${params.taskType}: ${errorSummary}`);
 
   // -------------------------------------------------------------------------
   // 3. Graceful Fallback if all providers are offline or exhausted
@@ -257,5 +286,6 @@ export async function executeAICompletion(
     provider: 'fallback',
     model: 'none',
     durationMs: Date.now() - startTime,
+    error: errorSummary,
   };
 }

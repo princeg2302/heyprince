@@ -41,9 +41,10 @@ async def run_chief_agent(
     logger.info(f"[API:Chief] Running agent '{req.agent}' triggered by {req.trigger}")
     instance = agent_cls()
     result = await instance.execute(trigger=req.trigger or "manual", payload=req.payload or {})
-    
+    agent_success = bool(result.get("success", True)) if isinstance(result, dict) else bool(result)
+
     return {
-        "success": True,
+        "success": agent_success,
         "agent": req.agent,
         "trigger": req.trigger,
         "result": result

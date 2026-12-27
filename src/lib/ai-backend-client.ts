@@ -8,11 +8,16 @@ export interface AiBackendResponse<T = any> {
   source?: 'python' | 'local_fallback';
 }
 
-const AI_BACKEND_URL = process.env.AI_BACKEND_URL || '';
-const AI_SERVICE_SECRET = process.env.AI_SERVICE_SECRET || '';
+function getAiBackendConfig(): { url: string; secret: string } {
+  return {
+    url: (process.env.AI_BACKEND_URL || '').trim(),
+    secret: (process.env.AI_SERVICE_SECRET || '').trim(),
+  };
+}
 
 export function isAiBackendEnabled(): boolean {
-  return Boolean(AI_BACKEND_URL && AI_SERVICE_SECRET);
+  const { url, secret } = getAiBackendConfig();
+  return Boolean(url && secret);
 }
 
 /** Sign the exact method, URL path, millisecond timestamp and serialized body
@@ -20,9 +25,11 @@ export function isAiBackendEnabled(): boolean {
  */
 export async function callAiBackend<T = any>(
   endpoint: string,
-  payload: Record<string, any>
+  payload: Record<string, any>,
+  options?: { timeoutMs?: number }
 ): Promise<AiBackendResponse<T>> {
-  if (!isAiBackendEnabled()) {
+  const { url: backendUrl, secret: serviceSecret } = getAiBackendConfig();
+  if (!backendUrl || !serviceSecret) {
     return {
       success: false,
       error: 'AI_BACKEND_URL or AI_SERVICE_SECRET is not configured',
@@ -30,7 +37,7 @@ export async function callAiBackend<T = any>(
     };
   }
 
-  const cleanBase = AI_BACKEND_URL.replace(/\/+$/, '');
+  const cleanBase = backendUrl.replace(/\/+$/, '');
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const targetUrl = `${cleanBase}${cleanEndpoint}`;
   const targetPath = new URL(targetUrl).pathname;
@@ -38,14 +45,15 @@ export async function callAiBackend<T = any>(
   const bodyStr = JSON.stringify(payload);
   const timestamp = Date.now().toString();
   const signature = crypto
-    .createHmac('sha256', AI_SERVICE_SECRET)
+    .createHmac('sha256', serviceSecret)
     .update(`${method}:${targetPath}:${timestamp}:${bodyStr}`)
     .digest('hex');
 
+  const timeoutMs = Math.max(5_000, Math.min(options?.timeoutMs ?? 52_000, 55_000));
   const controller = new AbortController();
   // Keep the upstream call below Vercel's 60s function ceiling so the route can
   // persist a useful failure status instead of being hard-killed by the platform.
-  const timeoutId = setTimeout(() => controller.abort(), 45_000);
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await fetch(targetUrl, {
@@ -80,7 +88,7 @@ export async function callAiBackend<T = any>(
     return {
       success: false,
       error: err?.name === 'AbortError'
-        ? 'Python AI backend timed out after 45 seconds. Check provider availability and retry after it recovers.'
+        ? `Python AI backend timed out after ${Math.round(timeoutMs / 1000)} seconds. Check provider availability and retry after it recovers.`
         : `Network error reaching Python AI backend: ${err?.message || String(err)}`,
       source: 'local_fallback',
     };
